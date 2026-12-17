@@ -48,3 +48,20 @@ ui.bind(game,
 // fonts are drawn into in-world textures (graffiti), so wait for them before building the store
 const fontsReady = Promise.all(['400 40px "Permanent Marker"', '400 40px "Rubik Dirt"'].map((f) => document.fonts.load(f).catch(() => null)));
 Promise.race([fontsReady, new Promise((r) => setTimeout(r, 2500))]).then(() => game.showMenuScene());
+
+// VCR on-screen display: tape counter runs with the night; "REC" while something is close
+{
+  const osd = document.getElementById('osd')!, mode = document.getElementById('osd-mode')!, tc = document.getElementById('osd-tc')!;
+  const t0 = performance.now();
+  setInterval(() => {
+    const g = (window as any).__game;
+    const playing = g && (g.mode === 'playing' || g.mode === 'dying' || g.mode === 'paused');
+    const sec = Math.floor(playing ? g.time : (performance.now() - t0) / 1000);
+    tc.textContent = `SP ${Math.floor(sec / 3600)}:${String(Math.floor(sec / 60) % 60).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    const near = playing && g.analog && g.analog.interference > 0.12;
+    const label = g?.mode === 'paused' ? 'PAUSE ❚❚' : near ? '● REC' : 'PLAY ▶';
+    if (mode.textContent !== label) mode.textContent = label;
+    osd.classList.toggle('rec', !!near && g.mode !== 'paused');
+    osd.classList.toggle('menu', !playing);
+  }, 250);
+}

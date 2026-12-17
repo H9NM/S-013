@@ -199,4 +199,40 @@ export class Audio {
     for (const f of [110, 116.5, 155]) this.tone(this.sfx, f, f * 0.98, 2.2, 0.09, 'sawtooth');
     this.burst(this.sfx, 4000, 1, 0.25, 1.0, 'highpass');
   }
+
+  private drive?: WaveShaperNode;
+  /** Hard-clipping distortion bus for the loudest scares. */
+  private dist(): AudioNode {
+    if (this.drive) return this.drive;
+    const ctx = this.ctx!, ws = ctx.createWaveShaper(), n = 1024, curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; curve[i] = Math.tanh(x * 6); }
+    ws.curve = curve; const g = ctx.createGain(); g.gain.value = 0.55; ws.connect(g).connect(this.master);
+    this.drive = ws; return ws;
+  }
+  /** Tape static: white noise with a crackle, for signal interference. */
+  staticBurst(dur: number, vol = 0.35) {
+    if (!this.ctx) return;
+    this.burst(this.sfx, 5000, 0.4, vol, dur, 'highpass');
+    for (let i = 0; i < 6; i++) this.burst(this.sfx, 1000 + Math.random() * 6000, 2, vol * 0.8, 0.03, 'bandpass', Math.random() * dur);
+  }
+  /** Aggressive jumpscare stinger: distorted screech, impact and static, all at once. */
+  scareHit(level = 1) {
+    if (!this.ctx) return;
+    const d = this.dist();
+    this.tone(d, 420, 2400, 0.35, 0.8 * level, 'sawtooth'); this.tone(d, 433, 2300, 0.4, 0.7 * level, 'square');
+    this.tone(d, 2400, 300, 0.9, 0.6 * level, 'sawtooth', 0.3);
+    this.tone(d, 61, 30, 0.9, 1 * level, 'sine');
+    this.burst(d, 90, 0.7, 1 * level, 0.7, 'lowpass');
+    this.burst(d, 3500, 0.6, 0.9 * level, 0.8, 'bandpass');
+    this.staticBurst(0.6, 0.5 * level);
+  }
+  /** The kill: a longer, uglier version that cuts into dead air. */
+  deathScare() {
+    if (!this.ctx) return;
+    this.scareHit(1.1);
+    const d = this.dist();
+    for (let i = 0; i < 4; i++) this.tone(d, 300 + i * 37, 1900 - i * 120, 0.5, 0.5, 'sawtooth', 0.45 + i * 0.12);
+    this.burst(d, 70, 0.7, 1, 0.5, 'lowpass', 0.9);
+    this.staticBurst(1.2, 0.6);
+  }
 }

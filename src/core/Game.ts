@@ -12,6 +12,9 @@ import { areaAt } from '../world/MapData';
 import type { UI } from '../ui/UI';
 import type { Settings } from './Settings';
 import { SaveData, writeSave, clearSave } from '../systems/Save';
+import { Analog } from '../systems/Analog';
+import { TallManModel, inkUniforms } from '../monsters/TallManModel';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 type Mode = 'menu' | 'playing' | 'paused' | 'dying' | 'over';
 interface Focus { label: string; use: () => void; ok: boolean; }
@@ -31,6 +34,13 @@ export class Game {
   private itemId = 0; private powerFlickerDone = false;
   private builtQuality = -1;
   stats = { start: 0 };
+  analog: Analog;
+  private envMap: THREE.Texture | null = null;
+  // jumpscares: rare, sudden, aggressive
+  /** Off in automated tests. */
+  scares = true;
+  private scareT = 200; private scaresLeft = 2; private ghost: TallManModel | null = null; private ghostT = 0;
+  private shake = 0; private fovKick = 0; private ghostAt = new THREE.Vector3();
   /** Automated tests step the simulation themselves. */
   manual = false;
 
@@ -39,6 +49,7 @@ export class Game {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.analog = new Analog(this.renderer, settings.quality >= 1 ? 4 : 0);
     this.cam = new THREE.PerspectiveCamera(settings.fov, 1, 0.05, 120);
     this.input = new Input(canvas);
     this.input.onPauseRequest = () => { if (this.mode === 'playing') this.pause(); };
@@ -54,6 +65,9 @@ export class Game {
     // retro mode renders at low resolution and scales up with hard pixels (PS1-era horror look)
     this.renderer.setPixelRatio(s.retro ? 0.42 : Math.min(devicePixelRatio, [0.75, 1.25, 2][s.quality]));
     this.canvas.style.imageRendering = s.retro ? 'pixelated' : '';
+    inkUniforms.uPx.value = this.renderer.getPixelRatio();
+    this.analog.enabled = s.vhs;
+    document.body.classList.toggle('vhs', s.vhs);
     this.renderer.shadowMap.enabled = s.quality >= 1;
     this.cam.fov = s.fov; this.cam.updateProjectionMatrix();
     this.audio.setVolumes(s.master, s.sfx, s.amb);
@@ -75,7 +89,10 @@ export class Game {
     const scene = (this.scene = new THREE.Scene());
     scene.background = new THREE.Color(0x020203);
     scene.fog = new THREE.FogExp2(0x030304, 0.05);
-    scene.add(new THREE.HemisphereLight(0x5a6890, 0x0b0a08, 0.55));
+    scene.add(new THREE.HemisphereLight(0x5a6890, 0x0b0a08, 0.5));
+    // faint image-based lighting: gives tiles, metal and glass believable reflections
+    if (!this.envMap) { const pm = new THREE.PMREMGenerator(this.renderer); this.envMap = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
+    scene.environment = this.envMap; scene.environmentIntensity = 0.07;
     scene.add(this.cam);
     const mats = makeMaterials(this.settings.quality);
     this.level = buildLevel(scene, mats, this.settings.quality);
@@ -104,6 +121,8 @@ export class Game {
     scene.add(this.monster.model.root);
     this.time = 0; this.noises.length = 0; this.fuseIn = false; this.power = false; this.seenNotes.clear();
     this.hourShown = 0; this.eventT = 25; this.powerFlickerDone = false; this.saveT = 15;
+    this.ghost = null; this.ghostT = 0; this.shake = 0; this.fovKick = 0;
+    this.scaresLeft = diff === 'normal' ? 2 : 3; this.scareT = 150 + Math.random() * 170;
   }
 
   /** Start a new night, or resume one from an autosave. */
@@ -260,10 +279,11 @@ export class Game {
     const p = this.player;
     if (from && p.hidden === from) p.exitHide(true);
     p.hurt(dmg);
-    this.audio.jumpscare();
     if (!p.alive) {
       this.mode = 'dying'; this.dyingT = 0; this.input.enabled = false;
+      this.audio.deathScare(); this.analog.kick(0.7, 1); this.shake = 1; this.fovKick = -22;
     } else {
+      this.audio.jumpscare(); this.audio.staticBurst(0.4); this.analog.kick(0.9, 0.7); this.shake = 0.7; this.fovKick = -10;
       this.ui.toast(from ? 'It found you. RUN.' : 'You are hurt — get away and find somewhere to hide.', 3);
     }
   }
@@ -440,10 +460,75 @@ export class Game {
     requestAnimationFrame((tt) => this.frame(tt));
     const dt = Math.min(0.05, (t - this.last) / 1000 || 0.016); this.last = t;
     if (!this.scene) return;
-    if (this.mode === 'menu') { this.tickMenu(dt); this.renderer.render(this.scene, this.cam); return; }
-    if (this.mode === 'playing' && !this.manual) this.tick(dt);
+    if (this.mode === 'menu') { this.tickMenu(dt); this.analog.interference = 0.04; }
+    else if (this.mode === 'playing' && !this.manual) this.tick(dt);
     else if (this.mode === 'dying') this.tickDying(dt);
-    this.renderer.render(this.scene, this.cam);
+    this.render(dt);
+  }
+
+  /** Draws the frame through the analog filter, with camera shake and zoom punches on top. */
+  private render(dt: number) {
+    const c = this.cam;
+    this.shake = Math.max(0, this.shake - dt * 1.8); this.fovKick *= Math.max(0, 1 - dt * 4);
+    const fov = this.settings.fov + this.fovKick;
+    if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
+    const sh = this.shake * this.shake, px = c.position.x, py = c.position.y, rz = c.rotation.z;
+    if (sh > 0.001) { c.position.x += (Math.random() - 0.5) * 0.12 * sh; c.position.y += (Math.random() - 0.5) * 0.12 * sh; c.rotation.z += (Math.random() - 0.5) * 0.12 * sh; }
+    this.analog.render(this.scene, c, dt);
+    c.position.x = px; c.position.y = py; c.rotation.z = rz;
+  }
+
+  /**
+   * Folds the body forward so the face is pushed right up to a point (the player's eyes),
+   * then moves the whole body so the face lands exactly there.
+   */
+  private lungePose(g: TallManModel, faceAt: THREE.Vector3, _fold: number) {
+    const face = new THREE.Vector3(), base = [g.spine.rotation.x, g.neck.rotation.x, g.head.rotation.x];
+    const pose = (f: number) => {
+      g.spine.rotation.x = base[0] + f; g.neck.rotation.x = base[1] - f * 0.8; g.head.rotation.x = base[2] - f * 0.25;
+      g.root.position.y = 0; g.root.updateMatrixWorld(true); return g.head.localToWorld(face.set(0, 0.15, 0.13));
+    };
+    // bend until the face is at eye height
+    let lo = 0, hi = 1.6;
+    for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; if (pose(m).y > faceAt.y) lo = m; else hi = m; }
+    pose(lo);
+    g.root.position.x += faceAt.x - face.x; g.root.position.z += faceAt.z - face.z;
+    g.root.updateMatrixWorld(true);
+  }
+
+  /**
+   * Rare apparition: for half a second the thing is right in front of you, then it is not.
+   * At most two or three a night, never while it is actually hunting you.
+   */
+  private updateScares(dt: number, md: number) {
+    const p = this.player, m = this.monster;
+    if (this.ghost && this.ghostT > 0) {
+      this.ghostT -= dt;
+      const g = this.ghost; g.attack = 1; g.jawOpen = 1; g.run = 1; g.duck = 0.7;
+      const head = g.head.getWorldPosition(new THREE.Vector3()), e = this.cam.position;
+      g.targetHeadYaw = 0; g.targetHeadPitch = Math.atan2(head.y - e.y, Math.hypot(head.x - e.x, head.z - e.z)) * 0.8;
+      g.update(dt, 0); this.lungePose(g, this.ghostAt, 0.95);
+      if (this.ghostT <= 0) { g.root.visible = false; this.analog.kick(0.8); this.audio.staticBurst(0.5, 0.4); }
+      return;
+    }
+    if (!this.scares || this.scaresLeft <= 0) return;
+    if (p.hidden || ['chase', 'attack', 'checkHide', 'hunt'].includes(m.state) || md < 14) return;
+    this.scareT -= dt; if (this.scareT > 0) return;
+    // it appears in front of you, in your light, close enough to touch
+    const f = new THREE.Vector3(p.forward.x, 0, p.forward.z).normalize(), e = this.cam.position;
+    const d = 1.7 + Math.random() * 0.6, x = e.x + f.x * d, z = e.z + f.z * d;
+    const ok = this.nav.walkable(this.level.world.navIndex(x, z), () => false) && this.nav.los(e.x, 1.6, e.z, x, 1.6, z) && (p.flashlightOn || this.lightAt(x, z) > 0.3); // it has to be seen
+    if (!ok) { this.scareT = 2; return; }
+    if (!this.ghost) { this.ghost = new TallManModel(); this.scene.add(this.ghost.root); }
+    const g = this.ghost; g.root.visible = true;
+    g.root.position.set(x, 0, z); g.root.rotation.y = Math.atan2(e.x - x, e.z - z);
+    g.attack = 1; g.jawOpen = 1; g.update(0.016, 0);
+    this.ghostAt.set(e.x + f.x * 1.15, e.y - 0.05, e.z + f.z * 1.15); this.lungePose(g, this.ghostAt, 0.95);
+    if (!this.nav.walkable(this.level.world.navIndex(g.root.position.x, g.root.position.z), () => false)) { g.root.visible = false; this.scareT = 2; return; }
+    this.ghostT = 0.42 + Math.random() * 0.2; this.scaresLeft--; this.scareT = 200 + Math.random() * 220;
+    this.audio.scareHit(); this.analog.kick(1, 1); this.shake = 0.9; this.fovKick = -14;
+    if (p.flashlightOn) p.flicker = 0.5;
+    for (const lp of this.level.lamps) if (Math.hypot(lp.light.position.x - x, lp.light.position.z - z) < 14) lp.flicker = 0.8 + Math.random();
   }
 
   /** One simulation step (also driven directly by tests). */
@@ -472,6 +557,9 @@ export class Game {
     if (m.state === 'chase') fear = Math.max(fear, 0.85);
     if (p.hidden && md < 8) fear = Math.max(fear, 0.7);
     this.audio.heartbeat(dt, fear);
+    // the tape picks up interference when it is near — the closer, the worse the signal
+    this.analog.interference = Math.max(0, 1 - md / 11) * 0.38 + (m.state === 'chase' ? 0.08 : 0);
+    this.updateScares(dt, md);
     this.saveT -= dt;
     if (this.saveT <= 0 && !p.hidden && m.state !== 'chase' && m.state !== 'attack' && md > 12) { this.saveT = 20; this.autosave(); }
     this.ui.updateHud(this, fear);
@@ -486,20 +574,25 @@ export class Game {
   }
 
   private tickDying(dt: number) {
+    const first = this.dyingT === 0;
     this.dyingT += dt;
-    const m = this.monster, head = m.headPos();
-    m.model.attack = 1; m.model.jawOpen = 1; m.model.update(dt, 0);
-    // drag the camera to face it, close
+    const m = this.monster, mm = m.model;
+    mm.attack = 1; mm.jawOpen = 1.55; mm.targetHeadPitch = -0.2; mm.update(dt, 0);
+    // no slow turn: the face is simply there, filling the screen
+    mm.root.updateMatrixWorld(true);
+    const head = mm.head.localToWorld(new THREE.Vector3(0, 0.14, 0.05));
+    const faceDir = new THREE.Vector3(0, 0, 1).transformDirection(mm.head.matrixWorld); faceDir.y = Math.max(-0.2, Math.min(0.2, faceDir.y)); faceDir.normalize();
+    const close = this.dyingT < 0.85 ? 0.62 : 0.4; // second lunge
+    const target = head.clone().addScaledVector(faceDir, close);
+    if (first) this.cam.position.copy(target); else this.cam.position.lerp(target, Math.min(1, dt * 18));
     const look = new THREE.Vector3().subVectors(head, this.cam.position);
-    const yaw = Math.atan2(-look.x, -look.z), pitch = Math.atan2(look.y, Math.hypot(look.x, look.z));
-    this.player.yaw += (yaw - this.player.yaw) * Math.min(1, dt * 10);
-    this.player.pitch += (pitch - this.player.pitch) * Math.min(1, dt * 10);
-    const target = head.clone().add(new THREE.Vector3(Math.sin(m.yaw), 0, Math.cos(m.yaw)).multiplyScalar(0.7)).setY(head.y - 0.25);
-    this.cam.position.lerp(target, Math.min(1, dt * 3));
-    this.cam.position.x += (Math.random() - 0.5) * 0.06; this.cam.position.y += (Math.random() - 0.5) * 0.06;
-    this.cam.rotation.set(this.player.pitch, this.player.yaw, (Math.random() - 0.5) * 0.1, 'YXZ');
+    this.player.yaw = Math.atan2(-look.x, -look.z); this.player.pitch = Math.atan2(look.y, Math.hypot(look.x, look.z));
+    this.cam.rotation.set(this.player.pitch, this.player.yaw, (Math.random() - 0.5) * 0.25, 'YXZ');
+    this.shake = Math.max(this.shake, 0.55); this.analog.interference = 0.12;
+    this.player.light.intensity = 2.2; // light the face, don't blow it out
+    if (this.dyingT > 0.85 && this.dyingT - dt <= 0.85) { this.analog.kick(0.6, 0.8); this.fovKick = -26; this.audio.scareHit(0.9); }
     this.ui.updateHud(this, 1);
-    if (this.dyingT > 1.8) this.end('dead');
+    if (this.dyingT > 1.35) { (document.getElementById('fx-black') as HTMLElement).style.transition = 'none'; this.end('dead'); }
   }
 
   end(kind: 'survive' | 'escape' | 'dead') {

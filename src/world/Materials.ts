@@ -44,7 +44,7 @@ function stains(g: CanvasRenderingContext2D, r: () => number, n: number, a: numb
 const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
 
 export function makeMaterials(quality: number) {
-  const sz = quality >= 2 ? 512 : 256;
+  const sz = quality >= 2 ? 1024 : quality >= 1 ? 512 : 256;
   const tiles = canvasTex(sz, (g, r) => {
     g.fillStyle = '#b9b7b0'; g.fillRect(0, 0, sz, sz);
     noise(g, r, 6000, 0.08); stains(g, r, 14, 0.12);
@@ -83,28 +83,28 @@ export function makeMaterials(quality: number) {
   const carpet = canvasTex(256, (g, r) => { g.fillStyle = '#5a5a5e'; g.fillRect(0, 0, 256, 256); noise(g, r, 12000, 0.15); noise(g, r, 4000, 0.06, false); }, 8, 3);
 
   const m = {
-    floorShow: std({ map: tiles, roughness: 0.3, metalness: 0.08 }),
-    floorWare: std({ map: concrete, roughness: 0.9 }),
-    floorStaff: std({ map: concrete, color: 0x9a9890, roughness: 0.85 }),
-    wall: std({ map: wall, roughness: 0.95 }),
-    wallStaff: std({ map: wall, color: 0xb8c0b0, roughness: 0.95 }),
+    floorShow: std({ map: tiles, bumpMap: tiles, bumpScale: 1.2, roughness: 0.32, metalness: 0.05 }),
+    floorWare: std({ map: concrete, bumpMap: concrete, bumpScale: 2, roughness: 0.82 }),
+    floorStaff: std({ map: concrete, bumpMap: concrete, bumpScale: 2, color: 0x9a9890, roughness: 0.8 }),
+    wall: std({ map: wall, bumpMap: wall, bumpScale: 1.5, roughness: 0.92 }),
+    wallStaff: std({ map: wall, bumpMap: wall, bumpScale: 1.5, color: 0xb8c0b0, roughness: 0.92 }),
     partition: std({ map: wall, color: 0xf2efe6, roughness: 0.9 }),
     ceiling: std({ color: 0x2a2a2c, roughness: 1 }),
-    wood, woodLight: std({ map: wood, roughness: 0.7 }),
-    woodDark: std({ map: wood, color: 0x6b5139, roughness: 0.7 }),
+    wood, woodLight: std({ map: wood, bumpMap: wood, bumpScale: 0.8, roughness: 0.62 }),
+    woodDark: std({ map: wood, bumpMap: wood, bumpScale: 0.8, color: 0x6b5139, roughness: 0.62 }),
     white: std({ color: 0xe9e6de, roughness: 0.6 }),
     black: std({ color: 0x1a1a1c, roughness: 0.6 }),
     metal: std({ color: 0x8a8d92, roughness: 0.4, metalness: 0.8 }),
     rack: std({ color: 0x2f5aa8, roughness: 0.5, metalness: 0.6 }),
     rackBeam: std({ color: 0xd2752a, roughness: 0.5, metalness: 0.5 }),
     cardboard: std({ map: cardboard, roughness: 0.95 }),
-    fabricGrey: std({ map: fabric, color: 0x7d8088, roughness: 1 }),
-    fabricBlue: std({ map: fabric, color: 0x3d5a80, roughness: 1 }),
-    fabricBeige: std({ map: fabric, color: 0xc9b99a, roughness: 1 }),
-    fabricGreen: std({ map: fabric, color: 0x5d6b4f, roughness: 1 }),
+    fabricGrey: std({ map: fabric, bumpMap: fabric, bumpScale: 2, color: 0x7d8088, roughness: 1 }),
+    fabricBlue: std({ map: fabric, bumpMap: fabric, bumpScale: 2, color: 0x3d5a80, roughness: 1 }),
+    fabricBeige: std({ map: fabric, bumpMap: fabric, bumpScale: 2, color: 0xc9b99a, roughness: 1 }),
+    fabricGreen: std({ map: fabric, bumpMap: fabric, bumpScale: 2, color: 0x5d6b4f, roughness: 1 }),
     sheet: std({ map: fabric, color: 0xdedbd2, roughness: 1 }),
-    carpet: std({ map: carpet, roughness: 1 }),
-    rugRed: std({ map: carpet, color: 0x8a3a32, roughness: 1 }),
+    carpet: std({ map: carpet, bumpMap: carpet, bumpScale: 3, roughness: 1 }),
+    rugRed: std({ map: carpet, bumpMap: carpet, bumpScale: 3, color: 0x8a3a32, roughness: 1 }),
     glass: new THREE.MeshStandardMaterial({ color: 0x9fb8c0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.25 }),
     counter: std({ color: 0x3b3b3d, roughness: 0.3, metalness: 0.2 }),
     yellow: std({ color: 0xd9b310, roughness: 0.6 }),
@@ -118,7 +118,7 @@ export function makeMaterials(quality: number) {
     paper: std({ color: 0xf4f0e0, emissive: 0x2a2820, emissiveIntensity: 0.3, roughness: 1 }),
   };
   const repeatFor = (mat: THREE.MeshStandardMaterial, rx: number, ry: number) => {
-    const c = mat.clone(); if (c.map) { c.map = c.map.clone(); c.map.needsUpdate = true; c.map.repeat.set(rx, ry); } return c;
+    const c = mat.clone(); if (c.map) { const shared = c.bumpMap === mat.map; c.map = c.map.clone(); c.map.needsUpdate = true; c.map.repeat.set(rx, ry); if (shared) c.bumpMap = c.map; } return c;
   };
   return { ...m, repeatFor };
 }

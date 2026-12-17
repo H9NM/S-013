@@ -373,7 +373,7 @@ export class TallMan {
     m.attack += (targetAttack - m.attack) * Math.min(1, dt * 8);
     m.jawOpen += (jaw - m.jawOpen) * Math.min(1, dt * 6);
     m.update(dt, Math.abs(this.speed));
-    m.root.position.copy(this.pos); m.root.rotation.y = this.yaw;
+    m.place(this.pos, this.yaw);
 
     if (m.cracked) { m.cracked = false; if (Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z) < 22) c.audio.crack(this.headPos()); }
     // sounds: footsteps on each foot plant, breathing, clicks

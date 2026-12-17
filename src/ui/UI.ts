@@ -69,7 +69,7 @@ export class UI {
 
   showHud(on: boolean) {
     $('hud').hidden = !on;
-    if (on) { $('menu').hidden = true; $('ending').hidden = true; $('fx-black').style.opacity = '0'; }
+    if (on) { $('menu').hidden = true; $('ending').hidden = true; $('fx-black').style.transition = ''; $('fx-black').style.opacity = '0'; }
     $('touch').hidden = !(on && this.game?.input.touch);
     for (const id of ['fx-hide', 'fx-fear', 'fx-hurt']) $(id).style.opacity = on ? '' : '0';
     $('fx-hide').className = 'fx';
@@ -139,7 +139,8 @@ export class UI {
       `<label class="set"><span>${label}</span><input type="range" id="set-${key}" min="${min}" max="${max}" step="${step}" value="${s[key]}"></label>`;
     $('set-left').innerHTML = '<h3>Display</h3>' +
       `<label class="set"><span>Graphics quality</span><select id="set-quality"><option value="0">Low (phones)</option><option value="1">Medium</option><option value="2">High</option></select></label>` +
-      `<label class="set"><span>Retro low-res look</span><input type="checkbox" id="set-retro" ${s.retro ? 'checked' : ''}></label>` +
+      `<label class="set"><span>Analog VHS filter</span><input type="checkbox" id="set-vhs" ${s.vhs ? 'checked' : ''}></label>` +
+      `<label class="set"><span>Low-res pixels (faster)</span><input type="checkbox" id="set-retro" ${s.retro ? 'checked' : ''}></label>` +
       sl('brightness', 'Brightness', 0, 1, 0.05) + sl('fov', 'Field of view', 55, 100, 1) +
       '<h3 style="margin-top:14px">Look</h3>' + sl('sens', 'Mouse / camera sensitivity', 0.2, 3, 0.05) + sl('touchSens', 'Touch sensitivity', 0.2, 3, 0.05) +
       `<label class="set"><span>Invert vertical look</span><input type="checkbox" id="set-invertY" ${s.invertY ? 'checked' : ''}></label>` +
