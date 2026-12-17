@@ -1,0 +1,453 @@
+import * as THREE from 'three';
+import { makeMaterials } from '../world/Materials';
+import { buildLevel, Level } from '../world/Level';
+import { Nav } from '../ai/Nav';
+import { TallMan } from '../monsters/TallMan';
+import { Player } from '../player/Player';
+import { Audio } from '../systems/Audio';
+import { Input } from './Input';
+import { DIFFS, Difficulty, DiffParams, NoiseEvent, PlayerView } from './Types';
+import { ITEM_NAMES, ItemKind, WorldItem, HideSpot, Door } from '../world/Entities';
+import { areaAt } from '../world/MapData';
+import type { UI } from '../ui/UI';
+import type { Settings } from './Settings';
+
+type Mode = 'menu' | 'playing' | 'paused' | 'dying' | 'over';
+interface Focus { label: string; use: () => void; ok: boolean; }
+
+export class Game {
+  renderer: THREE.WebGLRenderer;
+  scene!: THREE.Scene; cam: THREE.PerspectiveCamera;
+  audio = new Audio(); input: Input;
+  level!: Level; nav!: Nav; player!: Player; monster!: TallMan;
+  diff!: DiffParams; diffKey: Difficulty = 'normal';
+  mode: Mode = 'menu';
+  time = 0; private last = 0;
+  items: WorldItem[] = []; noises: NoiseEvent[] = [];
+  focus: Focus | null = null;
+  fuseIn = false; power = false; seenNotes = new Set<number>();
+  private hourShown = 0; private eventT = 30; private dyingT = 0;
+  private itemId = 0; private powerFlickerDone = false;
+  private builtQuality = -1;
+  stats = { start: 0 };
+  /** Automated tests step the simulation themselves. */
+  manual = false;
+
+  constructor(private canvas: HTMLCanvasElement, public ui: UI, public settings: Settings) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.quality >= 1, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.cam = new THREE.PerspectiveCamera(settings.fov, 1, 0.05, 120);
+    this.input = new Input(canvas);
+    this.input.onPauseRequest = () => { if (this.mode === 'playing') this.pause(); };
+    addEventListener('resize', () => this.resize()); this.resize();
+    this.applySettings();
+    requestAnimationFrame((t) => this.frame(t));
+    (window as any).__game = this; // used by automated tests
+  }
+
+  applySettings() {
+    const s = this.settings;
+    this.renderer.toneMappingExposure = 0.55 + s.brightness * 0.9;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, [0.75, 1.25, 2][s.quality]));
+    this.renderer.shadowMap.enabled = s.quality >= 1;
+    this.cam.fov = s.fov; this.cam.updateProjectionMatrix();
+    this.audio.setVolumes(s.master, s.sfx, s.amb);
+    this.input.bindings = { ...s.bindings };
+    if (this.player) { this.player.sensitivity = s.sens; this.player.invertY = s.invertY; }
+    this.resize();
+  }
+
+  resize() {
+    const w = innerWidth, h = innerHeight;
+    this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+  }
+
+  // ------------------------------------------------------------------ setup
+  start(diff: Difficulty) {
+    this.audio.init();
+    this.diffKey = diff; this.diff = DIFFS[diff];
+    if (this.scene) this.dispose();
+    const scene = (this.scene = new THREE.Scene());
+    scene.background = new THREE.Color(0x020203);
+    scene.fog = new THREE.FogExp2(0x030304, 0.05);
+    scene.add(new THREE.HemisphereLight(0x5a6890, 0x0b0a08, 0.55));
+    scene.add(this.cam);
+    const mats = makeMaterials(this.settings.quality);
+    this.level = buildLevel(scene, mats, this.settings.quality);
+    this.builtQuality = this.settings.quality;
+    this.nav = new Nav(this.level.world, this.level.doors);
+    this.player = new Player(this.cam, this.level.world, this.audio, this.diff, (x, z, r, k) => this.emitNoise(x, z, r, k, true), this.settings.quality >= 1);
+    this.player.sensitivity = this.settings.sens; this.player.invertY = this.settings.invertY;
+    this.player.spawn(this.level.playerStart, Math.PI);
+    this.cam.position.set(this.player.pos.x, 1.62, this.player.pos.z);
+
+    const pv: PlayerView = {
+      get pos() { return game.player.pos; }, get eye() { return game.cam.position; }, get vel() { return game.player.vel; },
+      get crouch() { return game.player.crouch; }, get prone() { return game.player.prone; }, get sprinting() { return game.player.sprinting; },
+      get flashlightOn() { return game.player.flashlightOn; }, get hidden() { return game.player.hidden; }, get hiddenAt() { return game.player.hiddenAt; },
+      get alive() { return game.player.alive; }, get forward() { return game.player.forward; },
+    };
+    const game = this;
+    this.monster = new TallMan({
+      nav: this.nav, world: this.level.world, hides: this.level.hides, audio: this.audio, diff: this.diff,
+      player: pv, noises: this.noises, time: () => this.time, hour: () => this.hour,
+      patrol: this.level.patrol, staffPatrol: this.level.staffPatrol,
+      lightAt: (x, z) => this.lightAt(x, z),
+      attackPlayer: (dmg, from) => this.onAttacked(dmg, from),
+      emitNoise: (x, z, r, k) => this.emitNoise(x, z, r, k, false),
+    }, this.level.monsterStart);
+    scene.add(this.monster.model.root);
+
+    this.spawnItems();
+    this.time = 0; this.noises.length = 0; this.fuseIn = false; this.power = false; this.seenNotes.clear();
+    this.hourShown = 0; this.eventT = 25; this.powerFlickerDone = false; this.mode = 'playing';
+    this.ui.showHud(true);
+    this.ui.objective('Survive until 6:00 AM — or find a way out of S-013.');
+    this.ui.toast('12:00 AM — the store is closed. You are not alone.', 5);
+    this.input.enabled = true; this.input.clear();
+    this.input.requestLock();
+  }
+
+  private dispose() {
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry) m.geometry.dispose();
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+      if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((x) => { const mm = x as THREE.MeshStandardMaterial; mm.map?.dispose(); mm.dispose(); });
+    });
+    this.scene.remove(this.cam);
+    this.items = [];
+  }
+
+  private spawnItems() {
+    const sp = this.level.spawns, pick = <T>(a: T[], n: number) => [...a].sort(() => Math.random() - 0.5).slice(0, n);
+    const add = (k: ItemKind, p: THREE.Vector3) => {
+      const mesh = makeItemMesh(k); mesh.position.copy(p); this.scene.add(mesh);
+      this.items.push({ id: this.itemId++, kind: k, mesh, pos: p.clone(), taken: false });
+    };
+    add('keycard', pick(sp.keycard, 1)[0]);
+    add('fuse', pick(sp.fuse, 1)[0]);
+    pick(sp.battery, this.diff.batteries).forEach((p) => add('battery', p));
+    pick(sp.medkit, this.diff.medkits).forEach((p) => add('medkit', p));
+  }
+
+  // ------------------------------------------------------------------ helpers
+  get hour() { return this.time / this.diff.hourSeconds; }
+
+  emitNoise(x: number, z: number, radius: number, kind: string, fromPlayer: boolean) {
+    this.noises.push({ x, z, radius, kind, t: this.time + Math.random() * 1e-4, fromPlayer });
+  }
+
+  lightAt(x: number, z: number) {
+    let l = 0;
+    for (const lp of this.level.lamps) {
+      const d = Math.hypot(lp.light.position.x - x, lp.light.position.z - z);
+      l += (lp.light.intensity / lp.base) * Math.max(0, 1 - d / 11);
+    }
+    return Math.min(1, l);
+  }
+
+  pause() {
+    if (this.mode !== 'playing') return;
+    this.mode = 'paused'; this.input.releaseLock(); this.input.enabled = false; this.ui.showPause(true);
+    this.audio.ctx?.suspend();
+  }
+  resume() {
+    if (this.mode !== 'paused') return;
+    this.ui.showPause(false); this.mode = 'playing'; this.input.enabled = true; this.input.clear();
+    this.audio.ctx?.resume(); this.input.requestLock();
+  }
+  quitToMenu() {
+    this.mode = 'menu'; this.input.enabled = false; this.input.releaseLock(); this.ui.showHud(false); this.audio.ctx?.suspend();
+  }
+
+  private onAttacked(dmg: number, from: HideSpot | null) {
+    const p = this.player;
+    if (from && p.hidden === from) p.exitHide(true);
+    p.hurt(dmg);
+    this.audio.jumpscare();
+    if (!p.alive) {
+      this.mode = 'dying'; this.dyingT = 0; this.input.enabled = false;
+    } else {
+      this.ui.toast(from ? 'It found you. RUN.' : 'You are hurt — get away and find somewhere to hide.', 3);
+    }
+  }
+
+  // ------------------------------------------------------------------ interaction
+  private computeFocus(): Focus | null {
+    const p = this.player, eye = this.cam.position, fwd = p.forward;
+    let best: Focus | null = null, bestScore = Infinity;
+    const consider = (pt: THREE.Vector3, range: number, f: () => Focus | null) => {
+      const v = pt.clone().sub(eye), d = v.length(); if (d > range) return;
+      const dot = v.dot(fwd) / Math.max(d, 0.001); if (dot < (d < 1.0 ? 0.55 : 0.8)) return;
+      const s = d * (2.2 - dot); if (s < bestScore) { const r = f(); if (r) { best = r; bestScore = s; } }
+    };
+    if (p.hidden) {
+      const h = p.hidden;
+      return { label: `Leave the ${h.kind === 'bed' ? 'bed' : h.kind === 'table' ? 'table' : h.kind}`, ok: true, use: () => p.exitHide() };
+    }
+    for (const it of this.items) if (!it.taken) consider(it.pos, 2.3, () => ({
+      label: p.inv.includes(null) ? `Pick up ${ITEM_NAMES[it.kind]}` : 'Inventory full (G to throw something)', ok: p.inv.includes(null),
+      use: () => this.pickup(it),
+    }));
+    for (const d of this.level.doors) consider(new THREE.Vector3(d.x, 1.1, d.z), 2.3, () => this.doorFocus(d));
+    for (const h of this.level.hides) if (!h.occupied) consider(h.kind === 'bed' || h.kind === 'table' ? h.cam.clone().setY(0.5) : h.cam.clone().setY(1.2), 2.2, () => ({
+      label: { wardrobe: 'Hide in the wardrobe', bed: 'Crawl under the bed', locker: 'Hide in the locker', table: 'Hide under the table' }[h.kind], ok: true,
+      use: () => p.enterHide(h, this.time),
+    }));
+    this.level.notes.forEach((n, i) => consider(new THREE.Vector3(n.x, n.y, n.z), 2.0, () => ({ label: `Read: ${n.title}`, ok: true, use: () => { this.seenNotes.add(i); this.ui.note(n.title, n.text); } })));
+    const L = this.level;
+    consider(L.fuseBox, 2.2, () => this.fuseIn ? null : p.has('fuse')
+      ? { label: 'Insert the spare fuse', ok: true, use: () => { p.remove('fuse'); this.fuseIn = true; (L.fuseSlot.material as THREE.MeshStandardMaterial).emissive.setHex(0xffaa00); this.audio.click(); this.ui.objective('Throw the main breaker. It will be loud.'); } }
+      : { label: 'Fuse panel — one fuse is missing', ok: false, use: () => this.audio.denied() });
+    consider(L.breaker.position, 2.2, () => this.power ? null : this.fuseIn
+      ? { label: 'Throw the main breaker (LOUD)', ok: true, use: () => this.throwBreaker() }
+      : { label: 'Main breaker — it needs a working fuse first', ok: false, use: () => this.audio.denied() });
+    consider(L.exitDoor, 2.4, () => this.power
+      ? { label: 'Push through the emergency exit', ok: true, use: () => this.end('escape') }
+      : { label: 'Emergency exit — maglock has no power', ok: false, use: () => { this.audio.denied(); this.ui.toast('The exit is sealed. Something must power the maglock.', 3); } });
+    return best;
+  }
+
+  private doorFocus(d: Door): Focus {
+    const p = this.player;
+    if (d.kind === 'key' && d.locked && !d.open) {
+      return p.has('keycard')
+        ? { label: 'Swipe the staff keycard', ok: true, use: () => { d.locked = false; (d.light!.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55); this.audio.beepOk(); this.toggleDoor(d); } }
+        : { label: 'STAFF ONLY — keycard required', ok: false, use: () => this.audio.denied() };
+    }
+    return { label: d.open ? 'Close the door' : 'Open the door', ok: true, use: () => this.toggleDoor(d) };
+  }
+
+  private toggleDoor(d: Door) {
+    if (this.time - d.lastToggle < 0.4) return;
+    d.open = !d.open; d.lastToggle = this.time;
+    this.audio.doorSound(new THREE.Vector3(d.x, 1.2, d.z), d.open);
+    this.emitNoise(d.x, d.z, this.player.crouch ? 5 : 8, 'door', true);
+  }
+
+  private pickup(it: WorldItem) {
+    if (!this.player.addItem(it.kind)) return;
+    it.taken = true; this.scene.remove(it.mesh); this.audio.pickup();
+    const hints: Partial<Record<ItemKind, string>> = {
+      keycard: 'Staff keycard — opens the STAFF ONLY doors.', fuse: 'Spare fuse — the electrical room breaker needs one.',
+      battery: 'Battery — press its number to swap it into the flashlight.', medkit: 'First aid kit — press its number to heal.',
+    };
+    this.ui.toast(hints[it.kind]!, 3.5);
+    if (it.kind === 'keycard' && !this.fuseIn) this.ui.objective('Use the keycard on a STAFF ONLY door. Find the electrical room.');
+    if (it.kind === 'fuse' && !this.fuseIn) this.ui.objective('Insert the fuse in the electrical room panel (staff wing).');
+  }
+
+  private throwItem() {
+    const p = this.player, k = p.inv[p.selected];
+    if (!k) { this.ui.toast('Select an item (1–4) to throw it as a distraction.', 2.5); return; }
+    p.inv[p.selected] = null;
+    const mesh = makeItemMesh(k); const pos = this.cam.position.clone().addScaledVector(p.forward, 0.4);
+    mesh.position.copy(pos); this.scene.add(mesh);
+    const vel = p.forward.clone().multiplyScalar(9).add(new THREE.Vector3(0, 2.5, 0));
+    this.items.push({ id: this.itemId++, kind: k, mesh, pos, vel, taken: false });
+  }
+
+  private throwBreaker() {
+    const L = this.level; this.power = true;
+    L.breaker.rotation.z = -0.7;
+    this.audio.breaker(L.breaker.position);
+    this.emitNoise(L.breaker.position.x, L.breaker.position.z, 70, 'alarm', true);
+    (L.exitLight.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55);
+    for (const l of L.staffLights) { l.light.color.setHex(0xff2a10); l.flicker = 3; }
+    this.ui.objective('The exit has power. Get to the emergency exit — east loading corridor. RUN.');
+    this.ui.toast('The alarm is screaming through the whole store.', 4);
+  }
+
+  private updateItems(dt: number) {
+    const w = this.level.world;
+    for (const it of this.items) {
+      if (it.taken) continue;
+      if (it.vel) {
+        it.vel.y -= 13 * dt;
+        const nx = it.pos.x + it.vel.x * dt, nz = it.pos.z + it.vel.z * dt;
+        let hit = false;
+        for (const c of w.near(nx, nz, 0.5)) if (c.enabled && c.h > it.pos.y && nx > c.minX && nx < c.maxX && nz > c.minZ && nz < c.maxZ) { hit = true; break; }
+        if (hit) { it.vel.x *= -0.25; it.vel.z *= -0.25; } else { it.pos.x = nx; it.pos.z = nz; }
+        it.pos.y += it.vel.y * dt;
+        if (it.pos.y <= 0.05) {
+          it.pos.y = 0.05; this.audio.clatter(it.pos.clone()); this.emitNoise(it.pos.x, it.pos.z, 14, 'throw', false);
+          it.vel = undefined;
+        }
+        it.mesh.position.copy(it.pos); it.mesh.rotation.x += dt * 8;
+      } else {
+        const glow = (it.mesh.userData.glow as THREE.MeshStandardMaterial | undefined);
+        if (glow) glow.emissiveIntensity = 0.35 + Math.sin(this.time * 3 + it.id) * 0.25;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ horror direction
+  private updateEvents(dt: number) {
+    const L = this.level, p = this.player, m = this.monster;
+    // lamps: flicker near the monster (electrical interference) and from events
+    for (const lp of L.lamps) {
+      const md = Math.hypot(lp.light.position.x - m.pos.x, lp.light.position.z - m.pos.z);
+      if (md < 8 && Math.random() < dt * 0.8) lp.flicker = Math.max(lp.flicker, 0.4 + Math.random() * 0.8);
+      const base = lp.base * (this.hour >= 3 && !this.power ? 0.55 : 1);
+      if (lp.flicker > 0) { lp.flicker -= dt; lp.light.intensity = Math.random() < 0.5 ? base * Math.random() * 0.3 : base; }
+      else lp.light.intensity += (base - lp.light.intensity) * Math.min(1, dt * 5);
+      (lp.fixture.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.2 * lp.light.intensity / lp.base;
+    }
+    // hourly escalation
+    const h = Math.floor(this.hour);
+    if (h > this.hourShown && h < 6) {
+      this.hourShown = h;
+      const msgs = ['', '1:00 AM — something is walking the showroom.', '2:00 AM — it is learning where you go.', '3:00 AM — the power is failing.', '4:00 AM — it is getting impatient.', '5:00 AM — one more hour. It knows that too.'];
+      this.ui.toast(msgs[h], 5);
+      if (h === 3 && !this.powerFlickerDone) { this.powerFlickerDone = true; for (const lp of L.lamps) lp.flicker = 2 + Math.random() * 2; this.audio.silence(4); }
+      if (h === 5) this.audio.announcement();
+    }
+    // scripted-random scares, rarer early, more frequent later
+    this.eventT -= dt;
+    if (this.eventT <= 0) {
+      this.eventT = 28 + Math.random() * 30 - this.hour * 3;
+      const far = (min: number) => { for (let i = 0; i < 20; i++) { const q = L.patrol[(Math.random() * L.patrol.length) | 0]; if (q.distanceTo(p.pos) > min) return q; } return L.patrol[0]; };
+      const r = Math.random();
+      if (r < 0.2) { const q = far(18); this.audio.crash(q.clone().setY(1)); this.emitNoise(q.x, q.z, 30, 'crash', false); }
+      else if (r < 0.35) { this.audio.announcement(); }
+      else if (r < 0.5) { this.audio.silence(5); setTimeout(() => this.mode === 'playing' && this.audio.thud(this.cam.position.clone().addScaledVector(p.forward, -4), 0.8), 4200); }
+      else if (r < 0.65) { this.moveCart(); }
+      else if (r < 0.8) { this.creepDoor(); }
+      else if (r < 0.9) { const q = far(25); this.audio.distantScream(q.clone().setY(2)); }
+      else { const q = far(12); this.audio.rattle(q.clone().setY(2)); }
+    }
+  }
+
+  /** Objects that move when nobody is looking. */
+  private moveCart() {
+    const cart = this.level.creepyCart, p = this.player;
+    const v = cart.position.clone().setY(1).sub(this.cam.position);
+    if (v.length() < 6 || v.normalize().dot(p.forward) > 0.3) return;
+    const toP = p.pos.clone().sub(cart.position).setY(0); const d = toP.length(); if (d < 8) return;
+    toP.normalize().multiplyScalar(Math.min(3, d - 6));
+    const np = cart.position.clone().add(toP);
+    if (this.nav.walkable(this.level.world.navIndex(np.x, np.z), () => false)) {
+      cart.position.copy(np); cart.rotation.y = Math.atan2(toP.x, toP.z);
+      this.audio.cartRoll(cart.position.clone().setY(0.5));
+    }
+  }
+  private creepDoor() {
+    const p = this.player;
+    const ds = this.level.doors.filter((d) => d.kind === 'normal' && !d.open && Math.hypot(d.x - p.pos.x, d.z - p.pos.z) > 7 && Math.hypot(d.x - p.pos.x, d.z - p.pos.z) < 22);
+    const d = ds[(Math.random() * ds.length) | 0]; if (!d) return;
+    d.open = true; d.lastToggle = this.time; this.audio.doorSound(new THREE.Vector3(d.x, 1.2, d.z), true);
+  }
+
+  // ------------------------------------------------------------------ main loop
+  private frame(t: number) {
+    requestAnimationFrame((tt) => this.frame(tt));
+    const dt = Math.min(0.05, (t - this.last) / 1000 || 0.016); this.last = t;
+    if (!this.scene) return;
+    if (this.mode === 'playing' && !this.manual) this.tick(dt);
+    else if (this.mode === 'dying') this.tickDying(dt);
+    if (this.mode !== 'menu') this.renderer.render(this.scene, this.cam);
+  }
+
+  /** One simulation step (also driven directly by tests). */
+  tick(dt: number) {
+    const p = this.player, inp = this.input;
+    this.time += dt;
+    // input actions
+    if (inp.wasPressed('flashlight')) { const msg = p.toggleFlashlight(); if (msg) this.ui.toast(msg, 2.5); }
+    if (inp.wasPressed('inventory')) this.ui.toggleInventory();
+    for (let i = 0; i < 4; i++) if (inp.codePressed('Digit' + (i + 1))) this.useSlot(i);
+    if (inp.wasPressed('throw')) this.throwItem();
+    if (inp.wasPressed('interact') && this.focus) this.focus.use();
+
+    p.update(dt, inp, this.time);
+    this.monster.update(dt);
+    for (const d of this.level.doors) { d.update(dt); d.collider.enabled = !d.open && d.angle < 0.5; }
+    this.updateItems(dt);
+    this.updateEvents(dt);
+    while (this.noises.length && this.noises[0].t < this.time - 3) this.noises.shift();
+    this.focus = this.computeFocus();
+    this.audio.updateListener(this.cam);
+
+    // fear: proximity + state of the monster
+    const m = this.monster, md = Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z);
+    let fear = Math.max(0, 1 - md / 18);
+    if (m.state === 'chase') fear = Math.max(fear, 0.85);
+    if (p.hidden && md < 8) fear = Math.max(fear, 0.7);
+    this.audio.heartbeat(dt, fear);
+    this.ui.updateHud(this, fear);
+    if (this.hour >= 6 && p.alive) this.end('survive');
+    inp.endFrame();
+  }
+
+  useSlot(i: number) {
+    const msg = this.player.useSlot(i);
+    if (msg) this.ui.toast(msg, 2.5);
+    else if (this.player.inv[i]) this.ui.toast(`${ITEM_NAMES[this.player.inv[i]!]} selected — G to throw it.`, 2);
+  }
+
+  private tickDying(dt: number) {
+    this.dyingT += dt;
+    const m = this.monster, head = m.headPos();
+    m.model.attack = 1; m.model.jawOpen = 1; m.model.update(dt, 0);
+    // drag the camera to face it, close
+    const look = new THREE.Vector3().subVectors(head, this.cam.position);
+    const yaw = Math.atan2(-look.x, -look.z), pitch = Math.atan2(look.y, Math.hypot(look.x, look.z));
+    this.player.yaw += (yaw - this.player.yaw) * Math.min(1, dt * 10);
+    this.player.pitch += (pitch - this.player.pitch) * Math.min(1, dt * 10);
+    const target = head.clone().add(new THREE.Vector3(Math.sin(m.yaw), 0, Math.cos(m.yaw)).multiplyScalar(0.7)).setY(head.y - 0.25);
+    this.cam.position.lerp(target, Math.min(1, dt * 3));
+    this.cam.position.x += (Math.random() - 0.5) * 0.06; this.cam.position.y += (Math.random() - 0.5) * 0.06;
+    this.cam.rotation.set(this.player.pitch, this.player.yaw, (Math.random() - 0.5) * 0.1, 'YXZ');
+    this.ui.updateHud(this, 1);
+    if (this.dyingT > 1.8) this.end('dead');
+  }
+
+  end(kind: 'survive' | 'escape' | 'dead') {
+    if (this.mode === 'over') return;
+    this.mode = 'over'; this.input.enabled = false; this.input.releaseLock(); this.player.flashlightOn = false;
+    const mins = Math.floor(this.hour * 60);
+    const clock = fmtClock(mins);
+    this.ui.ending(kind, {
+      difficulty: this.diff.label, clock, spotted: this.monster.stats.spotted, hides: this.player.stats.hides,
+      items: this.player.stats.items, notes: this.seenNotes.size, hardcore: this.diffKey === 'hardcore',
+    });
+    setTimeout(() => this.audio.ctx?.suspend(), 2500);
+  }
+
+  get area() { return areaAt(this.player.pos.x, this.player.pos.z); }
+}
+
+export function fmtClock(mins: number) {
+  const h = Math.floor(mins / 60), mm = mins % 60;
+  return `${h === 0 ? 12 : h}:${String(mm).padStart(2, '0')} AM`;
+}
+
+function makeItemMesh(k: ItemKind): THREE.Object3D {
+  const g = new THREE.Group();
+  const glow = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe9a0, emissiveIntensity: 0.4 });
+  const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, y = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); return m; };
+  if (k === 'battery') {
+    mk(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 12), new THREE.MeshStandardMaterial({ color: 0x1b1b1b, metalness: 0.4, roughness: 0.4 }), 0.06);
+    mk(new THREE.CylinderGeometry(0.036, 0.036, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0xc9a100, emissive: 0x6b5200, emissiveIntensity: 0.4 }), 0.1);
+    mk(new THREE.CylinderGeometry(0.012, 0.012, 0.015, 8), glow, 0.128);
+    g.rotation.z = Math.PI / 2; g.position.y = 0.04;
+  } else if (k === 'keycard') {
+    const card = mk(new THREE.BoxGeometry(0.086, 0.004, 0.054), new THREE.MeshStandardMaterial({ color: 0x1f4fa0, emissive: 0x10306a, emissiveIntensity: 0.6 }), 0.003);
+    mk(new THREE.BoxGeometry(0.086, 0.005, 0.01), glow, 0.004).position.z = 0.015; card.rotation.y = 0.4;
+  } else if (k === 'fuse') {
+    mk(new THREE.CylinderGeometry(0.025, 0.025, 0.1, 12), new THREE.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.6 }), 0.025).rotation.z = Math.PI / 2;
+    for (const s of [-1, 1]) mk(new THREE.CylinderGeometry(0.027, 0.027, 0.02, 12), glow, 0.025).position.x = s * 0.055;
+    g.children.slice(1).forEach((c) => (c.rotation.z = Math.PI / 2));
+  } else {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!;
+    x.fillStyle = '#eeeeee'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#c0141a'; x.fillRect(26, 12, 12, 40); x.fillRect(12, 26, 40, 12);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    mk(new THREE.BoxGeometry(0.24, 0.08, 0.16), new THREE.MeshStandardMaterial({ map: t, emissive: 0x332222, emissiveMap: t, emissiveIntensity: 0.4 }), 0.04);
+    g.userData.glow = undefined;
+  }
+  if (!g.userData.glow && k !== 'medkit') g.userData.glow = glow;
+  return g;
+}

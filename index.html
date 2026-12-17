@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>S-013: The Last Night Shift</title>
+<meta name="claude:search" content="A first-person 3D survival horror game set in a dark furniture store after closing. You sneak through showrooms and a warehouse, hide in wardrobes and under beds, and avoid a very tall monster that hunts by sight and sound. Survive until 6 AM or find a keycard and fuse to power the emergency exit. Similar to Five Nights at Freddy's, Granny and Amnesia style horror." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600&family=Special+Elite&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<!-- overlays that sit on top of the 3D view -->
+<div id="fx-hide" class="fx"></div>
+<div id="fx-fear" class="fx"></div>
+<div id="fx-hurt" class="fx"></div>
+<div id="fx-grain" class="fx"></div>
+<div id="fx-black" class="fx"></div>
+
+<div id="hud" hidden>
+  <div id="hud-tl"><div id="area">Entrance</div><div id="objective"></div></div>
+  <div id="hud-tr"><div id="clock">12:00 AM</div><div id="night-label">Night shift</div></div>
+  <div id="crosshair"></div>
+  <div id="prompt"></div>
+  <div id="toast"></div>
+  <div id="hud-bl">
+    <div class="bar"><span>Stamina</span><i><b id="bar-stam"></b></i></div>
+    <div class="bar"><span>Battery</span><i><b id="bar-batt"></b></i></div>
+    <div id="health">Healthy</div>
+  </div>
+  <div id="slots"></div>
+  <div id="inventory" hidden>
+    <h3>Inventory</h3>
+    <div id="inv-list"></div>
+    <p class="dim">Number keys or tap to use or select · G throws the selected item to make a noise somewhere else</p>
+  </div>
+  <div id="note" hidden><div class="paper"><h3 id="note-title"></h3><p id="note-text"></p><button id="note-close">Put it down</button></div></div>
+  <div id="touch" hidden>
+    <div id="joy"><div id="joy-knob"></div></div>
+    <div id="tbtns">
+      <button data-a="interact" class="big">Use</button>
+      <button data-a="flashlight">Light</button>
+      <button data-a="sprint" id="t-sprint">Run</button>
+      <button data-a="crouch">Crouch</button>
+      <button data-a="prone">Crawl</button>
+      <button data-a="throw">Throw</button>
+      <button data-a="inventory">Bag</button>
+    </div>
+    <button id="t-pause">II</button>
+  </div>
+</div>
+
+<div id="menu" class="screen">
+  <div class="menu-wrap">
+    <div class="logo"><div class="sign"><span>S-013</span></div><h1>The Last Night Shift</h1><p class="tag">The store closed at 23:45. You didn't leave.</p></div>
+    <nav id="main-nav">
+      <button id="b-new" class="primary">New game</button>
+      <button id="b-how">How to play</button>
+      <button id="b-settings">Settings</button>
+      <button id="b-credits">Credits</button>
+    </nav>
+    <div id="diff-pick" hidden>
+      <h2>Choose your night</h2>
+      <div class="diffs">
+        <button data-d="normal"><b>Normal</b><span>More batteries and first aid. It checks hiding places rarely.</span></button>
+        <button data-d="hard"><b>Hard</b><span>Fewer supplies. Sharper eyes, better memory.</span></button>
+        <button data-d="nightmare"><b>Nightmare</b><span>Scarce supplies. Opens staff doors from 1 AM. Searches thoroughly.</span></button>
+        <button data-d="hardcore"><b>Hardcore</b><span>One hit kills. No first aid. Permadeath.</span></button>
+      </div>
+      <button class="back" data-back>Back</button>
+    </div>
+    <p class="footer">Single player · Milestone 1 · Headphones strongly recommended</p>
+  </div>
+</div>
+
+<div id="how" class="screen panel" hidden>
+  <div class="panel-in">
+    <h2>How to survive</h2>
+    <div class="cols">
+      <div>
+        <h3>Goal</h3>
+        <p>Stay alive until <b>6:00 AM</b>, <i>or</i> escape: find the staff keycard, get into the staff wing, put a spare fuse into the electrical room panel, throw the breaker and run for the emergency exit.</p>
+        <h3>The Tall Man</h3>
+        <p>He hunts by <b>sight and sound</b>. Running, doors, landing jumps and thrown objects make noise. A flashlight can be seen from very far away. He remembers where he has seen you hide.</p>
+      </div>
+      <div>
+        <h3>Keyboard &amp; mouse</h3>
+        <table class="keys">
+          <tr><td>WASD</td><td>Move</td></tr><tr><td>Mouse</td><td>Look</td></tr><tr><td>Shift</td><td>Sprint</td></tr>
+          <tr><td>Ctrl</td><td>Crouch</td></tr><tr><td>Z</td><td>Crawl</td></tr><tr><td>Space</td><td>Jump / stand up</td></tr>
+          <tr><td>E</td><td>Interact, hide, leave hiding</td></tr><tr><td>F</td><td>Flashlight</td></tr><tr><td>1–4</td><td>Use / select item</td></tr>
+          <tr><td>G</td><td>Throw selected item</td></tr><tr><td>Tab</td><td>Inventory</td></tr><tr><td>Esc</td><td>Pause</td></tr>
+        </table>
+        <p class="dim">Phone or tablet: left stick to move, drag the right side to look.</p>
+      </div>
+    </div>
+    <button class="back" data-back>Back</button>
+  </div>
+</div>
+
+<div id="settings" class="screen panel" hidden>
+  <div class="panel-in">
+    <h2>Settings</h2>
+    <div class="cols">
+      <div id="set-left"></div>
+      <div><h3>Controls</h3><div id="binds"></div><button id="b-binds-reset" class="small">Reset controls</button></div>
+    </div>
+    <div class="row-btns"><button id="b-fullscreen">Toggle fullscreen</button><button class="back primary" data-back>Done</button></div>
+  </div>
+</div>
+
+<div id="credits" class="screen panel" hidden>
+  <div class="panel-in narrow">
+    <h2>Credits</h2>
+    <p>S-013: The Last Night Shift — an original survival horror prototype.</p>
+    <p>Built with Three.js, TypeScript and Vite. All models, textures and sounds are generated in code. No external assets.</p>
+    <p class="dim">S-013 is a fictional store. Any resemblance to real retailers is coincidental.</p>
+    <button class="back" data-back>Back</button>
+  </div>
+</div>
+
+<div id="pause" class="screen panel" hidden>
+  <div class="panel-in narrow center">
+    <h2>Paused</h2>
+    <nav>
+      <button id="b-resume" class="primary">Resume</button>
+      <button id="b-psettings">Settings</button>
+      <button id="b-restart">Restart night</button>
+      <button id="b-leave">Leave game</button>
+    </nav>
+  </div>
+</div>
+
+<div id="ending" class="screen panel" hidden>
+  <div class="panel-in narrow center">
+    <p id="end-kicker"></p>
+    <h2 id="end-title"></h2>
+    <p id="end-text"></p>
+    <div id="end-stats"></div>
+    <nav><button id="b-again" class="primary">Play again</button><button id="b-menu">Main menu</button></nav>
+  </div>
+</div>
+
+<div id="loading" class="screen" hidden><p>Unlocking the store…</p></div>
+
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

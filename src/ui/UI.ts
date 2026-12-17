@@ -1,0 +1,194 @@
+import type { Game } from '../core/Game';
+import { fmtClock } from '../core/Game';
+import { ITEM_NAMES, ItemKind } from '../world/Entities';
+import { ACTION_LABELS, Action, DEFAULT_BINDINGS } from '../core/Input';
+import type { Settings } from '../core/Settings';
+import { saveSettings } from '../core/Settings';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const ICON: Record<ItemKind, string> = {
+  battery: '<svg viewBox="0 0 24 24"><rect x="4" y="8" width="14" height="8" rx="1" fill="none" stroke="#f1c40f" stroke-width="2"/><rect x="18" y="10" width="2" height="4" fill="#f1c40f"/><rect x="6" y="10" width="7" height="4" fill="#f1c40f"/></svg>',
+  keycard: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2" fill="#1f4fa0"/><rect x="3" y="9" width="18" height="2.5" fill="#e8e4da"/><rect x="5" y="14" width="6" height="2" fill="#e8e4da"/></svg>',
+  fuse: '<svg viewBox="0 0 24 24"><rect x="6" y="9" width="12" height="6" rx="1" fill="#e8e2d0"/><rect x="3" y="9" width="3" height="6" fill="#bbb"/><rect x="18" y="9" width="3" height="6" fill="#bbb"/></svg>',
+  medkit: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2" fill="#eee"/><rect x="10.5" y="8" width="3" height="9" fill="#c0141a"/><rect x="7.5" y="11" width="9" height="3" fill="#c0141a"/></svg>',
+};
+const DESC: Record<ItemKind, string> = {
+  battery: 'Swap into the flashlight (+65%). Or throw it as a distraction.',
+  keycard: 'Opens STAFF ONLY doors.', fuse: 'Fits the breaker panel in the electrical room.', medkit: 'Restores 60 health.',
+};
+
+export class UI {
+  game!: Game;
+  private toastT = 0; private invOpen = false; private lastInvKey = '';
+  private backTo: string[] = [];
+
+  constructor(public settings: Settings) {}
+
+  bind(game: Game, onStart: (d: string) => void) {
+    this.game = game;
+    const show = (id: string, from: string) => { this.backTo.push(from); $(from).hidden = true; $(id).hidden = false; };
+    $('b-new').onclick = () => { $('main-nav').hidden = true; $('diff-pick').hidden = false; (document.querySelector('[data-d=normal]') as HTMLElement).focus(); };
+    document.querySelectorAll<HTMLButtonElement>('[data-d]').forEach((b) => (b.onclick = () => onStart(b.dataset.d!)));
+    $('b-how').onclick = () => show('how', 'menu');
+    $('b-settings').onclick = () => { this.buildSettings(); show('settings', 'menu'); };
+    $('b-credits').onclick = () => show('credits', 'menu');
+    document.querySelectorAll<HTMLButtonElement>('[data-back]').forEach((b) => (b.onclick = () => {
+      const scr = b.closest('.screen') as HTMLElement;
+      if (scr.id === 'menu') { $('diff-pick').hidden = true; $('main-nav').hidden = false; return; }
+      scr.hidden = true; const prev = this.backTo.pop() ?? 'menu'; $(prev).hidden = false;
+    }));
+    $('b-resume').onclick = () => game.resume();
+    $('b-psettings').onclick = () => { this.buildSettings(); show('settings', 'pause'); };
+    $('b-restart').onclick = () => { $('pause').hidden = true; onStart(game.diffKey); };
+    $('b-leave').onclick = () => { $('pause').hidden = true; game.quitToMenu(); this.toMenu(); };
+    $('b-again').onclick = () => { $('ending').hidden = true; onStart(game.diffKey); };
+    $('b-menu').onclick = () => { $('ending').hidden = true; game.quitToMenu(); this.toMenu(); };
+    $('note-close').onclick = () => this.closeNote();
+    $('b-fullscreen').onclick = () => {
+      try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); } catch { /* not allowed here */ }
+    };
+    $('b-binds-reset').onclick = () => { this.settings.bindings = { ...DEFAULT_BINDINGS }; this.saveApply(); this.buildBinds(); };
+    $('slots').addEventListener('click', (e) => { const s = (e.target as HTMLElement).closest('.slot') as HTMLElement | null; if (s) game.useSlot(+s.dataset.i!); });
+    $('inv-list').addEventListener('click', (e) => { const s = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (s) game.useSlot(+s.dataset.i!); });
+    this.bindTouch();
+  }
+
+  toMenu() { $('menu').hidden = false; $('diff-pick').hidden = true; $('main-nav').hidden = false; this.showHud(false); }
+
+  showHud(on: boolean) {
+    $('hud').hidden = !on;
+    if (on) { $('menu').hidden = true; $('ending').hidden = true; $('fx-black').style.opacity = '0'; }
+    $('touch').hidden = !(on && this.game?.input.touch);
+    for (const id of ['fx-hide', 'fx-fear', 'fx-hurt']) $(id).style.opacity = on ? '' : '0';
+    $('fx-hide').className = 'fx';
+  }
+  showPause(on: boolean) { $('pause').hidden = !on; }
+
+  objective(t: string) { $('objective').textContent = t; }
+  toast(t: string, sec = 3) { const el = $('toast'); el.textContent = t; el.style.opacity = '1'; this.toastT = sec; }
+  note(title: string, text: string) {
+    $('note-title').textContent = title; $('note-text').textContent = text; $('note').hidden = false;
+    this.game.input.ignoreUnlock = true; this.game.input.releaseLock();
+  }
+  closeNote() { $('note').hidden = true; if (this.game.mode === 'playing') this.game.input.requestLock(); }
+  toggleInventory() { this.invOpen = !this.invOpen; $('inventory').hidden = !this.invOpen; this.lastInvKey = ''; }
+
+  updateHud(g: Game, fear: number) {
+    const p = g.player;
+    $('clock').textContent = fmtClock(Math.min(360, Math.floor(g.hour * 60)));
+    $('area').textContent = g.area;
+    $('bar-stam').style.width = `${p.stamina * 100}%`;
+    $('bar-stam').style.background = p.exhausted ? '#ff6b5b' : '';
+    $('bar-batt').style.width = `${p.battery}%`;
+    const hp = $('health'); hp.textContent = p.health >= 100 ? 'Healthy' : p.health > 50 ? 'Bruised' : p.health > 0 ? 'Badly injured — limping' : 'Dead';
+    hp.classList.toggle('hurt', p.health < 100);
+    // slots
+    const key = p.inv.join(',') + p.selected;
+    if (key !== this.lastInvKey) {
+      this.lastInvKey = key;
+      $('slots').innerHTML = p.inv.map((k, i) => `<div class="slot${i === p.selected ? ' sel' : ''}" data-i="${i}"><em>${i + 1}</em>${k ? ICON[k] + ITEM_NAMES[k] : ''}</div>`).join('');
+      $('inv-list').innerHTML = p.inv.map((k, i) => k ? `<div data-i="${i}">${ICON[k]}<span><b>${i + 1} · ${ITEM_NAMES[k]}</b><br>${DESC[k]}</span></div>` : '').join('') || '<p class="dim">Empty. Look on tables, shelves and counters.</p>';
+    }
+    // prompt
+    const f = g.focus, pr = $('prompt');
+    const keyName = (this.settings.bindings.interact || 'KeyE').replace(/^Key|^Digit/, '');
+    pr.innerHTML = f ? `<kbd>${g.input.touch ? 'Use' : keyName}</kbd>` : ''; if (f) pr.append(f.label);
+    pr.classList.toggle('no', !!f && !f.ok);
+    $('crosshair').classList.toggle('on', !!f);
+    // toast
+    if (this.toastT > 0) { this.toastT -= 1 / 60; if (this.toastT <= 0) $('toast').style.opacity = '0'; }
+    // effects
+    $('fx-fear').style.opacity = String(0.45 + fear * 0.5);
+    $('fx-hurt').style.opacity = String(Math.max(p.hurtFlash, p.health < 50 && p.health > 0 ? 0.25 + Math.sin(g.time * 3) * 0.1 : 0));
+    $('fx-hide').className = 'fx' + (p.hidden && p.hideT > 0.6 ? ' ' + p.hidden.kind : '');
+    document.querySelector('#tbtns [data-a=flashlight]')?.classList.toggle('on', p.flashlightOn);
+  }
+
+  ending(kind: 'survive' | 'escape' | 'dead', s: { difficulty: string; clock: string; spotted: number; hides: number; items: number; notes: number; hardcore: boolean }) {
+    const el = $('ending'); el.classList.toggle('dead', kind === 'dead');
+    const T = {
+      survive: ['ENDING A — SURVIVED', '6:00 AM', 'The fluorescent lights stutter on, one aisle at a time. Somewhere in the warehouse, something very tall folds itself back into the dark. The day crew finds you sitting by the tills, not speaking.'],
+      escape: ['ENDING B — ESCAPED', 'You got out', 'The maglock clunks open and you fall into the cold air of the car park. Behind the glass, the store is perfectly still. Then, at the far end of the kitchens, a pale shape steps into view and watches you leave.'],
+      dead: [s.hardcore ? 'HARDCORE — PERMADEATH' : 'YOU DID NOT MAKE IT', 'Found', 'The night crew roster will list you as "did not clock out".'],
+    }[kind];
+    $('end-kicker').textContent = T[0]; $('end-title').textContent = T[1]; $('end-text').textContent = T[2];
+    const stat = (v: string | number, l: string) => `<div><b>${v}</b><span>${l}</span></div>`;
+    $('end-stats').innerHTML = stat(s.clock, 'time reached') + stat(s.spotted, 'times spotted') + stat(s.hides, 'times hidden') + stat(s.items, 'items found') + stat(s.notes, 'notes read') + stat(s.difficulty, 'difficulty');
+    $('b-again').textContent = kind === 'dead' && s.hardcore ? 'New hardcore night' : 'Play again';
+    $('fx-black').style.opacity = kind === 'dead' ? '1' : '0.6';
+    setTimeout(() => { el.hidden = false; $('hud').hidden = true; }, kind === 'dead' ? 600 : 300);
+  }
+
+  // ---------- settings ----------
+  buildSettings() {
+    const s = this.settings;
+    const sl = (key: keyof Settings, label: string, min: number, max: number, step: number) =>
+      `<label class="set"><span>${label}</span><input type="range" id="set-${key}" min="${min}" max="${max}" step="${step}" value="${s[key]}"></label>`;
+    $('set-left').innerHTML = '<h3>Display</h3>' +
+      `<label class="set"><span>Graphics quality</span><select id="set-quality"><option value="0">Low (phones)</option><option value="1">Medium</option><option value="2">High</option></select></label>` +
+      sl('brightness', 'Brightness', 0, 1, 0.05) + sl('fov', 'Field of view', 55, 100, 1) +
+      '<h3 style="margin-top:14px">Look</h3>' + sl('sens', 'Mouse / camera sensitivity', 0.2, 3, 0.05) + sl('touchSens', 'Touch sensitivity', 0.2, 3, 0.05) +
+      `<label class="set"><span>Invert vertical look</span><input type="checkbox" id="set-invertY" ${s.invertY ? 'checked' : ''}></label>` +
+      '<h3 style="margin-top:14px">Audio</h3>' + sl('master', 'Master volume', 0, 1, 0.05) + sl('sfx', 'Sound effects', 0, 1, 0.05) + sl('amb', 'Ambience / music', 0, 1, 0.05) +
+      '<p class="dim">Graphics quality applies from the next night you start.</p>';
+    ($('set-quality') as HTMLSelectElement).value = String(s.quality);
+    $('set-left').querySelectorAll('input,select').forEach((el) => el.addEventListener('input', () => {
+      const e = el as HTMLInputElement, k = e.id.slice(4) as keyof Settings;
+      (s as any)[k] = e.type === 'checkbox' ? e.checked : k === 'quality' ? (+e.value as 0 | 1 | 2) : +e.value;
+      this.saveApply();
+    }));
+    this.buildBinds();
+  }
+  private buildBinds() {
+    const s = this.settings;
+    $('binds').innerHTML = (Object.keys(ACTION_LABELS) as Action[]).filter((a) => a !== 'pause')
+      .map((a) => `<div class="set"><span>${ACTION_LABELS[a]}</span><button data-bind="${a}">${s.bindings[a].replace(/^Key|^Digit/, '')}</button></div>`).join('');
+    $('binds').querySelectorAll<HTMLButtonElement>('[data-bind]').forEach((b) => (b.onclick = () => {
+      b.textContent = 'Press a key…'; b.classList.add('wait');
+      const h = (e: KeyboardEvent) => {
+        e.preventDefault(); removeEventListener('keydown', h, true);
+        if (e.code !== 'Escape') s.bindings[b.dataset.bind as Action] = e.code;
+        this.saveApply(); this.buildBinds();
+      };
+      addEventListener('keydown', h, true);
+    }));
+  }
+  private saveApply() { saveSettings(this.settings); this.game.applySettings(); }
+
+  // ---------- touch controls ----------
+  private bindTouch() {
+    const g = () => this.game;
+    const joy = $('joy'), knob = $('joy-knob');
+    let joyId: number | null = null, cx = 0, cy = 0;
+    joy.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; joyId = t.identifier; const r = joy.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; e.preventDefault(); }, { passive: false });
+    const lookTouches = new Map<number, { x: number; y: number }>();
+    addEventListener('touchmove', (e) => {
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier === joyId) {
+          let dx = (t.clientX - cx) / 55, dy = (t.clientY - cy) / 55; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+          g().input.joyX = dx; g().input.joyY = -dy; knob.style.transform = `translate(${dx * 40}px, ${dy * 40}px)`;
+        } else if (lookTouches.has(t.identifier)) {
+          const p = lookTouches.get(t.identifier)!; const k = 2.2 * this.settings.touchSens;
+          g().input.lookX += (t.clientX - p.x) * k; g().input.lookY += (t.clientY - p.y) * k; p.x = t.clientX; p.y = t.clientY;
+        }
+      }
+    }, { passive: true });
+    const end = (e: TouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier === joyId) { joyId = null; g().input.joyX = g().input.joyY = 0; knob.style.transform = ''; }
+        lookTouches.delete(t.identifier);
+      }
+    };
+    addEventListener('touchend', end); addEventListener('touchcancel', end);
+    $('c').addEventListener('touchstart', (e) => {
+      for (const t of Array.from(e.changedTouches)) if (t.clientX > innerWidth * 0.35) lookTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+    }, { passive: true });
+    document.querySelectorAll<HTMLButtonElement>('#tbtns button').forEach((b) => {
+      const a = b.dataset.a as Action;
+      b.addEventListener('touchstart', (e) => { e.preventDefault(); if (a === 'sprint') { g().input.touchSprint = true; b.classList.add('on'); } else g().input.tap(a); }, { passive: false });
+      b.addEventListener('touchend', (e) => { e.preventDefault(); if (a === 'sprint') { g().input.touchSprint = false; b.classList.remove('on'); } }, { passive: false });
+      b.addEventListener('click', () => { if (a !== 'sprint') g().input.tap(a); });
+    });
+    $('t-pause').addEventListener('click', () => g().pause());
+  }
+}
