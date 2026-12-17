@@ -23,7 +23,7 @@ h1, h2, h3 { font-family: Oswald, Impact, sans-serif; font-weight: 700; margin: 
 @media (prefers-reduced-motion: reduce) { #fx-grain { animation: none; } }
 
 /* ---------- HUD ---------- */
-#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000; }
+#hud { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); pointer-events: none; text-shadow: 0 1px 3px #000; }
 #hud-tl { position: absolute; left: 20px; top: 16px; max-width: min(46vw, 420px); }
 #area { font: 600 13px Inter, sans-serif; letter-spacing: .02em; color: var(--yellow); }
 #objective { font-size: 14px; color: var(--ink); opacity: .85; }
@@ -67,7 +67,10 @@ h1, h2, h3 { font-family: Oswald, Impact, sans-serif; font-weight: 700; margin: 
 #t-pause { position: absolute; right: 16px; top: 64px; width: 48px; min-height: 48px; pointer-events: auto; }
 
 /* ---------- screens ---------- */
-.screen { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; }
+.screen { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.fs-btn { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); display: flex; gap: 8px; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid rgba(255,255,255,.25); border-radius: 6px; background: rgba(0,0,0,.5); font: 600 14px Inter, sans-serif; z-index: 2; }
+.fs-btn svg { width: 20px; height: 20px; }
+.fs-hint { position: absolute; top: calc(66px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); max-width: min(86vw, 340px); margin: 0; padding: 12px 14px; background: rgba(0,0,0,.85); border: 1px solid rgba(255,255,255,.2); border-radius: 6px; font-size: 14px; text-align: left; z-index: 2; }
 #menu { background:
   radial-gradient(ellipse 60% 75% at 50% 52%, rgba(0,0,0,.55), transparent 70%),
   radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,.92) 100%);

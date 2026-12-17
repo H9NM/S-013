@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="S-013" />
+<meta name="theme-color" content="#000000" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="apple-touch-icon" href="./apple-touch-icon.png" />
 <title>S-013: The Last Night Shift</title>
 <meta name="claude:search" content="A first-person 3D survival horror game set in a dark furniture store after closing. You sneak through showrooms and a warehouse, hide in wardrobes and under beds, and avoid a very tall monster that hunts by sight and sound. Survive until 6 AM or find a keycard and fuse to power the emergency exit. Similar to Five Nights at Freddy's, Granny and Amnesia style horror." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -53,6 +60,8 @@
 </div>
 
 <div id="menu" class="screen">
+  <button id="b-fs" class="fs-btn" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Fullscreen</span></button>
+  <p id="fs-hint" class="fs-hint" hidden></p>
   <div class="menu-wrap">
     <div class="logo">
       <div class="title"><span>S-013</span>

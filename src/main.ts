@@ -18,6 +18,22 @@ game.input.onLockFail = () => ui.toast('Mouse capture is blocked in this view: h
 game.input.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 addEventListener('pointerdown', () => game.audio.init(), { once: true });
 
+// Fullscreen: works in a normal browser tab; inside an embedding app it may be refused.
+const fsBtn = document.getElementById('b-fs')!, fsHint = document.getElementById('fs-hint')!;
+const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as any).standalone === true;
+if (standalone) fsBtn.hidden = true;
+fsBtn.addEventListener('click', async () => {
+  const el = document.documentElement as any, d = document as any;
+  try {
+    if (document.fullscreenElement || d.webkitFullscreenElement) { await (document.exitFullscreen?.() ?? d.webkitExitFullscreen?.()); return; }
+    if (el.requestFullscreen) await el.requestFullscreen(); else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen(); else throw new Error('no api');
+    fsHint.hidden = true;
+  } catch {
+    fsHint.textContent = 'Fullscreen is blocked in this view. For a true full-screen game, open the game\'s own web address in Safari, tap Share, then "Add to Home Screen" and launch it from there.';
+    fsHint.hidden = false; setTimeout(() => (fsHint.hidden = true), 9000);
+  }
+});
+
 const launch = (run: () => void) => {
   const loading = document.getElementById('loading')!;
   loading.hidden = false;
