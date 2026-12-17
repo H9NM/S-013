@@ -179,6 +179,11 @@ export class Audio {
     if (!this.ctx) return; const p = this.panner(pos, 2, 1.3);
     for (let i = 0; i < 5; i++) this.burst(p, 1200 + i * 90, 12, 0.3, 0.03, 'bandpass', i * 0.09);
   }
+  crack(pos: THREE.Vector3) { // bones snapping
+    if (!this.ctx) return; const p = this.panner(pos, 2, 1.2);
+    for (let i = 0; i < 3 + ((Math.random() * 3) | 0); i++) this.burst(p, 1800 + Math.random() * 2500, 3, 0.45, 0.025, 'bandpass', i * (0.03 + Math.random() * 0.05));
+    this.burst(p, 200, 1, 0.3, 0.06, 'lowpass');
+  }
   monsterScreech(pos: THREE.Vector3) {
     if (!this.ctx) return; const p = this.panner(pos, 6, 0.6);
     this.tone(p, 340, 1200, 0.5, 0.25, 'sawtooth'); this.tone(p, 355, 1150, 0.55, 0.2, 'square', 0.02);

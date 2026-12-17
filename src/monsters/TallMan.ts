@@ -172,7 +172,7 @@ export class TallMan {
     const turnRate = speed > 3 ? 7 : 3.2;
     this.yaw += Math.sign(dy) * Math.min(Math.abs(dy), turnRate * dt);
     const align = Math.max(0.15, Math.cos(Math.min(Math.abs(dy), Math.PI / 2)));
-    const v = speed * align * (1 - this.model.duck * 0.35);
+    const v = speed * align * (1 - this.model.duck * 0.35) * this.model.speedMul;
     this.speed += (v - this.speed) * Math.min(1, dt * 4);
     this.pos.x += Math.sin(this.yaw) * this.speed * dt;
     this.pos.z += Math.cos(this.yaw) * this.speed * dt;
@@ -375,6 +375,7 @@ export class TallMan {
     m.update(dt, Math.abs(this.speed));
     m.root.position.copy(this.pos); m.root.rotation.y = this.yaw;
 
+    if (m.cracked) { m.cracked = false; if (Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z) < 22) c.audio.crack(this.headPos()); }
     // sounds: footsteps on each foot plant, breathing, clicks
     const ph = Math.floor(m.phase / Math.PI);
     if (ph !== this.stepPhase) { this.stepPhase = ph; if (this.speed > 0.3) c.audio.monsterStep(this.pos.clone().setY(0.1), m.run > 0.5); }

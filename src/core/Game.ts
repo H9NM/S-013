@@ -51,7 +51,9 @@ export class Game {
   applySettings() {
     const s = this.settings;
     this.renderer.toneMappingExposure = 0.55 + s.brightness * 0.9;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, [0.75, 1.25, 2][s.quality]));
+    // retro mode renders at low resolution and scales up with hard pixels (PS1-era horror look)
+    this.renderer.setPixelRatio(s.retro ? 0.42 : Math.min(devicePixelRatio, [0.75, 1.25, 2][s.quality]));
+    this.canvas.style.imageRendering = s.retro ? 'pixelated' : '';
     this.renderer.shadowMap.enabled = s.quality >= 1;
     this.cam.fov = s.fov; this.cam.updateProjectionMatrix();
     this.audio.setVolumes(s.master, s.sfx, s.amb);
