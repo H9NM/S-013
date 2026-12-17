@@ -26,7 +26,7 @@ export class Game {
   scene!: THREE.Scene; cam: THREE.PerspectiveCamera;
   audio = new Audio(); input: Input;
   level!: Level; nav!: Nav; player!: Player; monster!: TallMan;
-  /** Second creature: arrives at 2:00 AM. */
+  /** Second creature: arrives at 3:00 AM. */
   crawler: TallMan | null = null; crawlerEnabled = true;
   private killer: TallMan | null = null; private mctx!: (who: () => TallMan) => MonsterCtx;
   diff!: DiffParams; diffKey: Difficulty = 'normal';
@@ -420,7 +420,7 @@ export class Game {
     const h = Math.floor(this.hour);
     if (h > this.hourShown && h < 6) {
       this.hourShown = h;
-      const msgs = ['', '1:00 AM — something is walking the showroom.', '', '3:00 AM — the power is failing.', '4:00 AM — it is getting impatient.', '5:00 AM — one more hour. It knows that too.'];
+      const msgs = ['', '1:00 AM — something is walking the showroom.', '2:00 AM — it is learning where you go.', '', '4:00 AM — it is getting impatient.', '5:00 AM — one more hour. It knows that too.'];
       if (msgs[h]) this.ui.toast(msgs[h], 5);
       if (h === 3 && !this.powerFlickerDone) { this.powerFlickerDone = true; for (const lp of L.lamps) lp.flicker = 2 + Math.random() * 2; this.audio.silence(4); }
       if (h === 5) this.audio.announcement();
@@ -479,14 +479,14 @@ export class Game {
     for (const m of this.monsters) { const d = Math.hypot(m.pos.x - this.player.pos.x, m.pos.z - this.player.pos.z); if (d < bd) { bd = d; best = m; } }
     return { m: best, d: bd };
   }
-  /** The Crawler gets in at 2 AM, as far from the player as it can. */
+  /** The Crawler gets in at 3 AM, as far from the player as it can. */
   private spawnCrawler() {
     const p = this.player; let far = this.level.patrol[0], fd = -1;
     for (const q of this.level.patrol) { const d = q.distanceTo(p.pos) - (this.monster.pos.distanceTo(q) < 10 ? 30 : 0); if (d > fd) { fd = d; far = q; } }
     this.crawler = new TallMan(this.mctx(() => this.crawler!), far.clone(), new CrawlerModel(), 'crawler');
     this.crawler.stateT = 4;
     this.scene.add(this.crawler.model.root);
-    this.ui.toast('2:00 AM — something else got in. It stays low. Listen for it on the floor.', 6);
+    this.ui.toast('3:00 AM — the power is failing, and something else got in. It stays low. Listen for it on the floor.', 7);
   }
 
   /** Draws the frame through the analog filter, with camera shake and zoom punches on top. */
@@ -567,7 +567,7 @@ export class Game {
 
     p.update(dt, inp, this.time);
     this.monster.update(dt);
-    if (!this.crawler && this.crawlerEnabled && this.hour >= 2) this.spawnCrawler();
+    if (!this.crawler && this.crawlerEnabled && this.hour >= 3) this.spawnCrawler();
     this.crawler?.update(dt);
     for (const d of this.level.doors) { d.update(dt); d.collider.enabled = !d.open && d.angle < 0.5; }
     this.updateItems(dt);

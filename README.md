@@ -48,7 +48,7 @@ src/ui        HUD, menus, settings, touch controls
 
 1. ~~Playable foundation~~ (this version)
 2. Complete environment: restaurant, cafeteria kitchen, manager's office, underground storage, parking
-3. Remaining monsters: The Customer, The Night Employee, The Unknown (The Crawler is in: arrives at 2:00 AM)
+3. Remaining monsters: The Customer, The Night Employee, The Unknown (The Crawler is in: arrives at 3:00 AM)
 4. Full gameplay: more puzzles, randomised solutions, secret and bad endings, save points
 5. Online multiplayer, 2–6 players
 6. Polish: graphics, animation, sound, performance
