@@ -339,3 +339,56 @@ export function wayfinding(c: Ctx, x: number, y: number, z: number, yaw: number,
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.15 });
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.8 * cv.height / 512, 0.05), mat); mesh.position.set(x, y, z); mesh.rotation.y = yaw; c.scene.add(mesh);
 }
+
+/** Dark roots / veins creeping over a surface: branching, tapering, glossy where they are thick. */
+function veinTexture(w: number, h: number, fromEdge: 'bottom' | 'center') {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = Math.round(512 * h / w); const g = cv.getContext('2d')!; const H = cv.height;
+  g.lineCap = 'round';
+  const branch = (x: number, y: number, a: number, width: number, depth: number) => {
+    let len = 0; g.beginPath(); g.moveTo(x, y);
+    while (width > 0.6 && len < 400) {
+      a += (Math.random() - 0.5) * 0.5; const st = 6 + Math.random() * 8;
+      const nx = x + Math.cos(a) * st, ny = y + Math.sin(a) * st;
+      g.strokeStyle = `rgba(${18 + Math.random() * 10},${8 + Math.random() * 6},${8},${0.75 + Math.random() * 0.2})`; g.lineWidth = width;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
+      if (width > 3) { g.strokeStyle = 'rgba(120,70,60,0.25)'; g.lineWidth = width * 0.25; g.beginPath(); g.moveTo(x - 1, y - 1); g.lineTo(nx - 1, ny - 1); g.stroke(); } // wet highlight
+      x = nx; y = ny; len += st; width *= 0.965;
+      if (depth < 4 && Math.random() < 0.09) branch(x, y, a + (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.7), width * 0.7, depth + 1);
+    }
+  };
+  // stain under the growth
+  const grd = g.createRadialGradient(256, fromEdge === 'bottom' ? H : H / 2, 0, 256, fromEdge === 'bottom' ? H : H / 2, H * 0.7);
+  grd.addColorStop(0, 'rgba(30,18,12,0.45)'); grd.addColorStop(1, 'rgba(30,18,12,0)'); g.fillStyle = grd; g.fillRect(0, 0, 512, H);
+  const n = 5 + ((Math.random() * 4) | 0);
+  for (let i = 0; i < n; i++) {
+    if (fromEdge === 'bottom') branch(80 + Math.random() * 350, H + 4, -Math.PI / 2 + (Math.random() - 0.5) * 0.9, 9 + Math.random() * 7, 0);
+    else branch(256 + (Math.random() - 0.5) * 60, H / 2 + (Math.random() - 0.5) * 60, Math.random() * 7, 10 + Math.random() * 6, 0);
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+}
+export function veins(c: Ctx, x: number, y: number, z: number, yaw: number, w: number, h: number) {
+  const tex = veinTexture(w, h, 'bottom');
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 3, transparent: true, roughness: 0.25, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  mesh.position.set(x, y, z); mesh.rotation.y = yaw; c.scene.add(mesh);
+}
+export function floorVeins(c: Ctx, x: number, z: number, size: number) {
+  const tex = veinTexture(size, size, 'center');
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 3, transparent: true, roughness: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  mesh.rotation.x = -Math.PI / 2; mesh.rotation.z = Math.random() * 6; mesh.position.set(x, 0.013, z); c.scene.add(mesh);
+}
+/** Exposed ceiling pipes along a corridor, with brackets. */
+export function pipes(c: Ctx, x0: number, z0: number, x1: number, z1: number, runs: [number, number, number][]) {
+  const len = Math.hypot(x1 - x0, z1 - z0), yaw = Math.atan2(x1 - x0, z1 - z0), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+  const nx = Math.cos(yaw), nz = -Math.sin(yaw); // sideways
+  const pm = new THREE.MeshStandardMaterial({ color: 0x5b5f60, roughness: 0.45, metalness: 0.7 });
+  const rust = new THREE.MeshStandardMaterial({ color: 0x5a3a26, roughness: 0.8, metalness: 0.3 });
+  for (const [off, y, r] of runs) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12, 1, true), Math.random() < 0.4 ? rust : pm);
+    p.rotation.set(Math.PI / 2, 0, 0); const holder = new THREE.Object3D(); holder.add(p); holder.rotation.y = yaw;
+    holder.position.set(mx + nx * off, y, mz + nz * off); p.castShadow = false; c.scene.add(holder);
+  }
+  for (let d = 1; d < len; d += 3) {
+    const bx = x0 + (x1 - x0) * d / len, bz = z0 + (z1 - z0) * d / len;
+    const br = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.05), pm); br.position.set(bx, Math.max(...runs.map((r) => r[1])) + 0.12, bz); br.rotation.y = yaw + Math.PI / 2; c.scene.add(br);
+  }
+}

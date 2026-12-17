@@ -153,6 +153,14 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
   F.graffiti(ctx, 42.0 - 0.03, 1.6, 26.6, -Math.PI / 2, ['IT HEARS YOU'], 1.9, 0.8);
   F.graffiti(ctx, 12, 1.4, 34.0 - 0.03 + 2.06, 0, [], 1.4, 0.9, 'hand');
   F.bloodDecal(ctx, 9, 38.5, 1.6); F.bloodDecal(ctx, 27.5, 31.4, 2.2, true); F.bloodDecal(ctx, 21, 13, 1.8);
+  // roots creeping out of the staff corridor walls and floor
+  for (const z of [4, 18, 27.5, 40]) F.veins(ctx, 44.03, 1.9, z, Math.PI / 2, 2.6, 3.8);
+  for (const z of [12, 25, 40]) F.veins(ctx, 47.97, 1.9, z, -Math.PI / 2, 2.6, 3.8);
+  F.floorVeins(ctx, 46, 16, 3.2); F.floorVeins(ctx, 46, 36, 3.6); F.floorVeins(ctx, 46, 44, 2.6);
+  F.veins(ctx, 20, 1.9, 2.03, 0, 3.0, 3.8); F.veins(ctx, 38, 1.9, 2.03, 0, 2.6, 3.8); F.veins(ctx, 2.03, 1.9, 4.5, Math.PI / 2, 2.4, 3.8);
+  // exposed pipes along the staff corridor and the warehouse ceiling
+  F.pipes(ctx, 46, 2, 46, 46, [[-1.5, 3.75, 0.09], [-1.15, 3.9, 0.06], [1.55, 3.82, 0.12]]);
+  F.pipes(ctx, 2, 2.8, 42, 2.8, [[0, 3.85, 0.14], [0.35, 3.98, 0.07]]);
   F.bloodDecal(ctx, 46, 29, 1.4); F.bloodDecal(ctx, 13, 42.5, 1.3); F.bloodDecal(ctx, 34, 31, 1.2);
   F.wayfinding(ctx, 34.0, 3.0, 26.4, Math.PI / 2, ['Showroom', 'Self-service', 'Check-outs']);
   { // a shopping cart on its side by the tills
@@ -231,7 +239,7 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
     [12, 9.5, 0xffd9a0, 1, 'Warehouse'], [32, 9.5, 0xffd9a0, 0, 'Warehouse'],
     [8, 22, 0xfff0d0, 1, 'Bedrooms'], [15, 30, 0xfff0d0, 0, 'Bedrooms'],
     [32, 22, 0xfff0d0, 1, 'Living rooms'], [28, 38, 0xfff0d0, 1, 'Kitchens'], [8, 41, 0xa0c0ff, 0, 'Entrance'],
-    [46, 10, 0xe0ffe0, 1, 'Staff'], [46, 32, 0xe0ffe0, 0, 'Staff'], [56, 7, 0x80ffb0, 1, 'Staff'], [56, 20, 0xff3010, 1, 'Staff'],
+    [46, 10, 0xcfe4ff, 1, 'Staff'], [46, 32, 0xcfe4ff, 0, 'Staff'], [46, 21, 0xcfe4ff, 0, 'Staff'], [56, 7, 0x80ffb0, 1, 'Staff'], [56, 20, 0xff3010, 1, 'Staff'],
     [56, 33, 0x9fb0ff, 0, 'Staff'], [54, 43, 0xe0ffe0, 1, 'Staff'],
   ];
   const lamps: Lamp[] = [];

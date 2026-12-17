@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TallManModel } from './TallManModel';
+import type { StopMotionModel } from './Flesh';
 import type { Nav } from '../ai/Nav';
 import type { World } from '../world/World';
 import type { Door, HideSpot } from '../world/Entities';
@@ -27,7 +28,10 @@ const ZX = 8, ZW = Math.ceil(WORLD_W / ZX), ZH = Math.ceil(WORLD_D / ZX);
  * remembers hiding places it has seen used, and becomes more aggressive each hour.
  */
 export class TallMan {
-  model = new TallManModel();
+  model: StopMotionModel;
+  /** Movement speed relative to the Tall Man. */
+  speedScale = 1;
+  kind: 'tall' | 'crawler' = 'tall';
   pos = new THREE.Vector3(); yaw = 0; speed = 0;
   state: MState = 'idle'; stateT = 0;
   awareness = 0;
@@ -49,7 +53,9 @@ export class TallMan {
   private attackHit = false;
   stats = { spotted: 0 };
 
-  constructor(public ctx: MonsterCtx, start: THREE.Vector3) {
+  constructor(public ctx: MonsterCtx, start: THREE.Vector3, model?: StopMotionModel, kind: 'tall' | 'crawler' = 'tall') {
+    this.model = model ?? new TallManModel(); this.kind = kind;
+    if (kind === 'crawler') this.speedScale = 1.12;
     this.pos.copy(start); this.lastPos.copy(start);
     this.model.root.position.copy(start);
     this.stateT = ctx.diff.grace; // dormant at the start of the night
@@ -73,7 +79,7 @@ export class TallMan {
   // ------------------------------------------------------------------ perception
   private perceive(dt: number) {
     const c = this.ctx, p = c.player, d = c.diff;
-    const eye = new THREE.Vector3(this.pos.x, this.model.hipH + 1.15 - this.model.duck * 0.6, this.pos.z);
+    const eye = new THREE.Vector3(this.pos.x, this.model.eyeH, this.pos.z);
     this.seesPlayer = false;
     if (p.alive && !p.hidden) {
       const dx = p.pos.x - this.pos.x, dz = p.pos.z - this.pos.z, dist = Math.hypot(dx, dz);
@@ -172,7 +178,7 @@ export class TallMan {
     const turnRate = speed > 3 ? 7 : 3.2;
     this.yaw += Math.sign(dy) * Math.min(Math.abs(dy), turnRate * dt);
     const align = Math.max(0.15, Math.cos(Math.min(Math.abs(dy), Math.PI / 2)));
-    const v = speed * align * (1 - this.model.duck * 0.35) * this.model.speedMul;
+    const v = speed * align * (1 - this.model.duck * 0.35) * this.model.speedMul * this.speedScale;
     this.speed += (v - this.speed) * Math.min(1, dt * 4);
     this.pos.x += Math.sin(this.yaw) * this.speed * dt;
     this.pos.z += Math.cos(this.yaw) * this.speed * dt;
@@ -378,7 +384,7 @@ export class TallMan {
     if (m.cracked) { m.cracked = false; if (Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z) < 22) c.audio.crack(this.headPos()); }
     // sounds: footsteps on each foot plant, breathing, clicks
     const ph = Math.floor(m.phase / Math.PI);
-    if (ph !== this.stepPhase) { this.stepPhase = ph; if (this.speed > 0.3) c.audio.monsterStep(this.pos.clone().setY(0.1), m.run > 0.5); }
+    if (ph !== this.stepPhase) { this.stepPhase = ph; if (this.speed > 0.3) { if (this.kind === 'crawler') c.audio.crawlStep(this.pos.clone().setY(0.1), m.run > 0.5); else c.audio.monsterStep(this.pos.clone().setY(0.1), m.run > 0.5); } }
     this.breathT -= dt;
     if (this.breathT <= 0) { c.audio.monsterBreath(this.headPos(), this.state === 'chase'); this.breathT = this.state === 'chase' ? 1.1 : 3 + Math.random() * 3; }
   }
@@ -411,7 +417,7 @@ export class TallMan {
     if (bi < 0) return this.pickPatrol();
     return new THREE.Vector3((bi % ZW) * ZX + ZX / 2, 0, Math.floor(bi / ZW) * ZX + ZX / 2);
   }
-  headPos() { return new THREE.Vector3(this.pos.x, 2.9 - this.model.duck * 0.7, this.pos.z); }
+  headPos() { return new THREE.Vector3(this.pos.x, this.model.headH, this.pos.z); }
   private lookAt(t: THREE.Vector3) {
     const h = this.headPos();
     const want = Math.atan2(t.x - h.x, t.z - h.z);

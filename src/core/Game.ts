@@ -13,7 +13,9 @@ import type { UI } from '../ui/UI';
 import type { Settings } from './Settings';
 import { SaveData, writeSave, clearSave } from '../systems/Save';
 import { Analog } from '../systems/Analog';
-import { TallManModel, inkUniforms } from '../monsters/TallManModel';
+import { TallManModel } from '../monsters/TallManModel';
+import { CrawlerModel } from '../monsters/CrawlerModel';
+import type { MonsterCtx } from '../monsters/TallMan';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 type Mode = 'menu' | 'playing' | 'paused' | 'dying' | 'over';
@@ -24,6 +26,9 @@ export class Game {
   scene!: THREE.Scene; cam: THREE.PerspectiveCamera;
   audio = new Audio(); input: Input;
   level!: Level; nav!: Nav; player!: Player; monster!: TallMan;
+  /** Second creature: arrives at 2:00 AM. */
+  crawler: TallMan | null = null; crawlerEnabled = true;
+  private killer: TallMan | null = null; private mctx!: (who: () => TallMan) => MonsterCtx;
   diff!: DiffParams; diffKey: Difficulty = 'normal';
   mode: Mode = 'menu';
   time = 0; private last = 0;
@@ -65,7 +70,6 @@ export class Game {
     // retro mode renders at low resolution and scales up with hard pixels (PS1-era horror look)
     this.renderer.setPixelRatio(s.retro ? 0.42 : Math.min(devicePixelRatio, [0.75, 1.25, 2][s.quality]));
     this.canvas.style.imageRendering = s.retro ? 'pixelated' : '';
-    inkUniforms.uPx.value = this.renderer.getPixelRatio();
     this.analog.enabled = s.vhs;
     document.body.classList.toggle('vhs', s.vhs);
     this.renderer.shadowMap.enabled = s.quality >= 1;
@@ -89,10 +93,10 @@ export class Game {
     const scene = (this.scene = new THREE.Scene());
     scene.background = new THREE.Color(0x020203);
     scene.fog = new THREE.FogExp2(0x030304, 0.05);
-    scene.add(new THREE.HemisphereLight(0x5a6890, 0x0b0a08, 0.5));
+    scene.add(new THREE.HemisphereLight(0x4a5470, 0x0a0806, 0.34));
     // faint image-based lighting: gives tiles, metal and glass believable reflections
     if (!this.envMap) { const pm = new THREE.PMREMGenerator(this.renderer); this.envMap = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
-    scene.environment = this.envMap; scene.environmentIntensity = 0.07;
+    scene.environment = this.envMap; scene.environmentIntensity = 0.09;
     scene.add(this.cam);
     const mats = makeMaterials(this.settings.quality);
     this.level = buildLevel(scene, mats, this.settings.quality);
@@ -110,14 +114,16 @@ export class Game {
       get alive() { return game.player.alive; }, get forward() { return game.player.forward; },
     };
     const game = this;
-    this.monster = new TallMan({
+    this.mctx = (who) => ({
       nav: this.nav, world: this.level.world, hides: this.level.hides, audio: this.audio, diff: this.diff,
       player: pv, noises: this.noises, time: () => this.time, hour: () => this.hour,
       patrol: this.level.patrol, staffPatrol: this.level.staffPatrol,
       lightAt: (x, z) => this.lightAt(x, z),
-      attackPlayer: (dmg, from) => this.onAttacked(dmg, from),
+      attackPlayer: (dmg, from) => { this.killer = who(); this.onAttacked(dmg, from); },
       emitNoise: (x, z, r, k) => this.emitNoise(x, z, r, k, false),
-    }, this.level.monsterStart);
+    });
+    this.monster = new TallMan(this.mctx(() => this.monster), this.level.monsterStart);
+    this.crawler = null; this.killer = null;
     scene.add(this.monster.model.root);
     this.time = 0; this.noises.length = 0; this.fuseIn = false; this.power = false; this.seenNotes.clear();
     this.hourShown = 0; this.eventT = 25; this.powerFlickerDone = false; this.saveT = 15;
@@ -403,7 +409,7 @@ export class Game {
     const L = this.level, p = this.player, m = this.monster;
     // lamps: flicker near the monster (electrical interference) and from events
     for (const lp of L.lamps) {
-      const md = Math.hypot(lp.light.position.x - m.pos.x, lp.light.position.z - m.pos.z);
+      let md = Infinity; for (const mo of this.monsters) md = Math.min(md, Math.hypot(lp.light.position.x - mo.pos.x, lp.light.position.z - mo.pos.z));
       if (md < 8 && Math.random() < dt * 0.8) lp.flicker = Math.max(lp.flicker, 0.4 + Math.random() * 0.8);
       const base = lp.base * (this.hour >= 3 && !this.power ? 0.55 : 1);
       if (lp.flicker > 0) { lp.flicker -= dt; lp.light.intensity = Math.random() < 0.5 ? base * Math.random() * 0.3 : base; }
@@ -414,8 +420,8 @@ export class Game {
     const h = Math.floor(this.hour);
     if (h > this.hourShown && h < 6) {
       this.hourShown = h;
-      const msgs = ['', '1:00 AM — something is walking the showroom.', '2:00 AM — it is learning where you go.', '3:00 AM — the power is failing.', '4:00 AM — it is getting impatient.', '5:00 AM — one more hour. It knows that too.'];
-      this.ui.toast(msgs[h], 5);
+      const msgs = ['', '1:00 AM — something is walking the showroom.', '', '3:00 AM — the power is failing.', '4:00 AM — it is getting impatient.', '5:00 AM — one more hour. It knows that too.'];
+      if (msgs[h]) this.ui.toast(msgs[h], 5);
       if (h === 3 && !this.powerFlickerDone) { this.powerFlickerDone = true; for (const lp of L.lamps) lp.flicker = 2 + Math.random() * 2; this.audio.silence(4); }
       if (h === 5) this.audio.announcement();
     }
@@ -466,6 +472,23 @@ export class Game {
     this.render(dt);
   }
 
+  get monsters(): TallMan[] { return this.crawler ? [this.monster, this.crawler] : [this.monster]; }
+  /** Nearest creature to the player (and its distance). */
+  private nearest() {
+    let best = this.monster, bd = Infinity;
+    for (const m of this.monsters) { const d = Math.hypot(m.pos.x - this.player.pos.x, m.pos.z - this.player.pos.z); if (d < bd) { bd = d; best = m; } }
+    return { m: best, d: bd };
+  }
+  /** The Crawler gets in at 2 AM, as far from the player as it can. */
+  private spawnCrawler() {
+    const p = this.player; let far = this.level.patrol[0], fd = -1;
+    for (const q of this.level.patrol) { const d = q.distanceTo(p.pos) - (this.monster.pos.distanceTo(q) < 10 ? 30 : 0); if (d > fd) { fd = d; far = q; } }
+    this.crawler = new TallMan(this.mctx(() => this.crawler!), far.clone(), new CrawlerModel(), 'crawler');
+    this.crawler.stateT = 4;
+    this.scene.add(this.crawler.model.root);
+    this.ui.toast('2:00 AM — something else got in. It stays low. Listen for it on the floor.', 6);
+  }
+
   /** Draws the frame through the analog filter, with camera shake and zoom punches on top. */
   private render(dt: number) {
     const c = this.cam;
@@ -512,7 +535,7 @@ export class Game {
       return;
     }
     if (!this.scares || this.scaresLeft <= 0) return;
-    if (p.hidden || ['chase', 'attack', 'checkHide', 'hunt'].includes(m.state) || md < 14) return;
+    if (p.hidden || this.monsters.some((x) => ['chase', 'attack', 'checkHide', 'hunt'].includes(x.state)) || md < 14) return;
     this.scareT -= dt; if (this.scareT > 0) return;
     // it appears in front of you, in your light, close enough to touch
     const f = new THREE.Vector3(p.forward.x, 0, p.forward.z).normalize(), e = this.cam.position;
@@ -544,6 +567,8 @@ export class Game {
 
     p.update(dt, inp, this.time);
     this.monster.update(dt);
+    if (!this.crawler && this.crawlerEnabled && this.hour >= 2) this.spawnCrawler();
+    this.crawler?.update(dt);
     for (const d of this.level.doors) { d.update(dt); d.collider.enabled = !d.open && d.angle < 0.5; }
     this.updateItems(dt);
     this.updateEvents(dt);
@@ -552,16 +577,17 @@ export class Game {
     this.audio.updateListener(this.cam);
 
     // fear: proximity + state of the monster
-    const m = this.monster, md = Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z);
+    const { m, d: md } = this.nearest();
+    const chased = this.monsters.some((x) => x.state === 'chase' || x.state === 'attack');
     let fear = Math.max(0, 1 - md / 18);
-    if (m.state === 'chase') fear = Math.max(fear, 0.85);
+    if (chased) fear = Math.max(fear, 0.85);
     if (p.hidden && md < 8) fear = Math.max(fear, 0.7);
     this.audio.heartbeat(dt, fear);
     // the tape picks up interference when it is near — the closer, the worse the signal
-    this.analog.interference = Math.max(0, 1 - md / 11) * 0.38 + (m.state === 'chase' ? 0.08 : 0);
+    this.analog.interference = Math.max(0, 1 - md / 11) * 0.38 + (chased ? 0.08 : 0);
     this.updateScares(dt, md);
     this.saveT -= dt;
-    if (this.saveT <= 0 && !p.hidden && m.state !== 'chase' && m.state !== 'attack' && md > 12) { this.saveT = 20; this.autosave(); }
+    if (this.saveT <= 0 && !p.hidden && !chased && m.state !== 'checkHide' && md > 12) { this.saveT = 20; this.autosave(); }
     this.ui.updateHud(this, fear);
     if (this.hour >= 6 && p.alive) this.end('survive');
     inp.endFrame();
@@ -576,13 +602,13 @@ export class Game {
   private tickDying(dt: number) {
     const first = this.dyingT === 0;
     this.dyingT += dt;
-    const m = this.monster, mm = m.model;
-    mm.attack = 1; mm.jawOpen = 1.55; mm.targetHeadPitch = -0.2; mm.update(dt, 0);
+    const m = this.killer ?? this.monster, mm = m.model, crawl = m.kind === 'crawler';
+    mm.attack = 1; mm.jawOpen = crawl ? 1.3 : 1.55; mm.targetHeadPitch = -0.2; mm.update(dt, 0);
     // no slow turn: the face is simply there, filling the screen
     mm.root.updateMatrixWorld(true);
-    const head = mm.head.localToWorld(new THREE.Vector3(0, 0.14, 0.05));
+    const head = mm.head.localToWorld(crawl ? new THREE.Vector3(0, 0.02, 0.1) : new THREE.Vector3(0, 0.14, 0.05));
     const faceDir = new THREE.Vector3(0, 0, 1).transformDirection(mm.head.matrixWorld); faceDir.y = Math.max(-0.2, Math.min(0.2, faceDir.y)); faceDir.normalize();
-    const close = this.dyingT < 0.85 ? 0.62 : 0.4; // second lunge
+    const close = (this.dyingT < 0.85 ? 0.62 : 0.4) + (crawl ? 0.22 : 0); // second lunge
     const target = head.clone().addScaledVector(faceDir, close);
     if (first) this.cam.position.copy(target); else this.cam.position.lerp(target, Math.min(1, dt * 18));
     const look = new THREE.Vector3().subVectors(head, this.cam.position);

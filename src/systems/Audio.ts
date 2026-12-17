@@ -179,6 +179,12 @@ export class Audio {
     if (!this.ctx) return; const p = this.panner(pos, 2, 1.3);
     for (let i = 0; i < 5; i++) this.burst(p, 1200 + i * 90, 12, 0.3, 0.03, 'bandpass', i * 0.09);
   }
+  /** The Crawler: quick wet slaps of palms and knuckles on tile. */
+  crawlStep(pos: THREE.Vector3, run: boolean) {
+    if (!this.ctx) return; const p = this.panner(pos, run ? 3 : 2, 1.2);
+    for (let i = 0; i < 2; i++) { this.burst(p, 900 + Math.random() * 500, 2, run ? 0.5 : 0.3, 0.05, 'bandpass', i * (0.07 + Math.random() * 0.05)); this.burst(p, 160, 1, run ? 0.4 : 0.25, 0.08, 'lowpass', i * 0.08); }
+    if (Math.random() < 0.3) this.burst(p, 2600, 6, 0.12, 0.03, 'bandpass', 0.15); // nails
+  }
   crack(pos: THREE.Vector3) { // bones snapping
     if (!this.ctx) return; const p = this.panner(pos, 2, 1.2);
     for (let i = 0; i < 3 + ((Math.random() * 3) | 0); i++) this.burst(p, 1800 + Math.random() * 2500, 3, 0.45, 0.025, 'bandpass', i * (0.03 + Math.random() * 0.05));

@@ -64,6 +64,12 @@ export function makeMaterials(quality: number) {
       grd.addColorStop(0, 'rgba(50,40,30,0)'); grd.addColorStop(1, `rgba(50,40,30,${0.15 + r() * 0.15})`);
       g.fillStyle = grd; g.fillRect(x, sz * 0.6, 2 + r() * 4, sz * 0.4);
     }
+    for (let i = 0; i < 7; i++) { // faint water streaks running down from the ceiling
+      const x = r() * sz, wdt = 6 + r() * 24, len = sz * (0.3 + r() * 0.6);
+      const grd = g.createLinearGradient(x, 0, x, len); grd.addColorStop(0, `rgba(45,38,28,${0.06 + r() * 0.08})`); grd.addColorStop(1, 'rgba(45,38,28,0)');
+      g.fillStyle = grd; g.fillRect(x, 0, wdt, len);
+    }
+    noise(g, r, 2500, 0.08);
   }, 4, 1);
   const wood = canvasTex(sz, (g, r) => {
     g.fillStyle = '#c49a68'; g.fillRect(0, 0, sz, sz);
@@ -82,10 +88,26 @@ export function makeMaterials(quality: number) {
   }, 7, 1);
   const carpet = canvasTex(256, (g, r) => { g.fillStyle = '#5a5a5e'; g.fillRect(0, 0, 256, 256); noise(g, r, 12000, 0.15); noise(g, r, 4000, 0.06, false); }, 8, 3);
 
+  /** Roughness maps: mostly dull, with wet puddles and streaks that mirror the lights. */
+  const wet = (base: number, seed: number, puddles: number) => {
+    const t = canvasTex(256, (g, r) => {
+      g.fillStyle = `rgb(${base},${base},${base})`; g.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < puddles; i++) {
+        // soft-edged puddles, kept away from the texture edges so they tile without seams
+        const x = 50 + r() * 156, y = 50 + r() * 156, rad = 18 + r() * 30, sq = 0.5 + r() * 0.5;
+        const grd = g.createRadialGradient(0, 0, 0, 0, 0, rad); grd.addColorStop(0, 'rgba(50,50,50,0.9)'); grd.addColorStop(0.6, 'rgba(70,70,70,0.6)'); grd.addColorStop(1, 'rgba(70,70,70,0)');
+        g.save(); g.translate(x, y); g.rotate(r() * 3); g.scale(1, sq); g.fillStyle = grd; g.beginPath(); g.arc(0, 0, rad, 0, 7); g.fill(); g.restore();
+      }
+      for (let i = 0; i < 3000; i++) { const v = base + (r() - 0.5) * 40; g.fillStyle = `rgba(${v},${v},${v},0.3)`; g.fillRect(r() * 256, r() * 256, 2, 2); }
+    }, seed, 1);
+    t.colorSpace = THREE.NoColorSpace; t.repeat.set(0.3, 0.3); return t;
+  };
+  const wetTiles = wet(140, 21, 5), wetConcrete = wet(205, 22, 6);
+
   const m = {
-    floorShow: std({ map: tiles, bumpMap: tiles, bumpScale: 1.2, roughness: 0.32, metalness: 0.05 }),
-    floorWare: std({ map: concrete, bumpMap: concrete, bumpScale: 2, roughness: 0.82 }),
-    floorStaff: std({ map: concrete, bumpMap: concrete, bumpScale: 2, color: 0x9a9890, roughness: 0.8 }),
+    floorShow: std({ map: tiles, bumpMap: tiles, bumpScale: 1.2, roughnessMap: wetTiles, roughness: 1, metalness: 0.05 }),
+    floorWare: std({ map: concrete, bumpMap: concrete, bumpScale: 2, roughnessMap: wetConcrete, roughness: 1 }),
+    floorStaff: std({ map: concrete, bumpMap: concrete, bumpScale: 2, roughnessMap: wetConcrete, color: 0x8e8c86, roughness: 1 }),
     wall: std({ map: wall, bumpMap: wall, bumpScale: 1.5, roughness: 0.92 }),
     wallStaff: std({ map: wall, bumpMap: wall, bumpScale: 1.5, color: 0xb8c0b0, roughness: 0.92 }),
     partition: std({ map: wall, color: 0xf2efe6, roughness: 0.9 }),
@@ -118,7 +140,7 @@ export function makeMaterials(quality: number) {
     paper: std({ color: 0xf4f0e0, emissive: 0x2a2820, emissiveIntensity: 0.3, roughness: 1 }),
   };
   const repeatFor = (mat: THREE.MeshStandardMaterial, rx: number, ry: number) => {
-    const c = mat.clone(); if (c.map) { const shared = c.bumpMap === mat.map; c.map = c.map.clone(); c.map.needsUpdate = true; c.map.repeat.set(rx, ry); if (shared) c.bumpMap = c.map; } return c;
+    const c = mat.clone(); if (c.map) { const shared = c.bumpMap === mat.map; c.map = c.map.clone(); c.map.needsUpdate = true; c.map.repeat.set(rx, ry); if (shared) c.bumpMap = c.map; if (c.roughnessMap) { c.roughnessMap = c.roughnessMap.clone(); c.roughnessMap.needsUpdate = true; c.roughnessMap.repeat.set(rx, ry); } } return c;
   };
   return { ...m, repeatFor };
 }
