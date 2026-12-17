@@ -1,62 +1,97 @@
 # S-013: The Last Night Shift
 
 A first-person 3D survival horror game for the browser. You are locked inside S-013, a huge
-furniture store, after closing. Survive until **6:00 AM**, or find a way out.
+furniture store, after closing. Survive until **6:00 AM**, or find a way out. Alone, or with
+up to five friends.
 
-**Status: Milestone 1 (playable foundation), single player.**
+**Play:** https://h9nm.github.io/S-013/
+
+**Version 1.0.0.** Single player and online co-op (2–6 players).
 
 ## Play locally
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm run build      # static build in dist/ (any static host works)
+npm run build      # static build in dist/ (any static host works, e.g. GitHub Pages or itch.io)
 ```
 
-## What works now (tested)
+## The game
 
-- Real-time first-person movement: walk, sprint with stamina, crouch, crawl, jump, collision
-- Interconnected map: warehouse, bedrooms, living rooms, kitchens, entrance and tills, staff corridor,
-  security office, electrical room, break room, loading corridor
-- Doors, keycard doors, readable notes, section signs as landmarks
-- Hiding in wardrobes, lockers, under beds and under tables (enter and leave physically)
-- Flashlight with a draining battery, 4-slot inventory, batteries, first aid, throwable distractions
-- **The Tall Man**: an articulated procedural 3D monster with walk, run, search and attack animation,
-  jaw and head tracking. AI states: idle, patrol, watch, suspicious, investigate, search, hunt, chase,
-  attack, lost target, return. Sight with 2.5D line of sight, lighting and stance; hearing with
-  wall and door muffling; memory of last position, hiding spots it saw you use, and activity "heat"
-- Game clock from 12:00 AM to 6:00 AM with hourly escalation and random horror events
-- Both endings: survive until 6 AM, or escape (keycard → fuse → breaker → emergency exit)
-- Four difficulties that change perception, memory, search thoroughness, damage and supplies
-- Death, restart, pause, settings (sensitivity, FOV, brightness, quality, volumes, key rebinding)
-- Mobile touch controls (joystick, look by drag, action buttons)
-- All 3D models, textures and sounds are generated in code. No external assets.
+- **The store**: showroom (bedrooms, living rooms, kitchens), warehouse, tills, staff wing,
+  security office, electrical room, break room, loading corridor, restaurant, cafeteria kitchen,
+  manager's office, and an underground storage with a parking garage.
+- **Five creatures**, all generated in code and animated like stop-motion puppets:
+  - **The Tall Man**: hunts by sight and sound, remembers where you hide, gets bolder every hour.
+  - **The Customer** (1 AM): a mannequin that only moves while nobody is looking at it.
+  - **The Night Employee** (2 AM): carries a flashlight and opens staff doors. If it sees you it
+    whistles, and every creature in earshot comes running.
+  - **The Crawler** (3 AM): low, fast and hard to see coming.
+  - **The Unknown**: lives in the underground storage. Nearly invisible in the dark, it
+    dissolves when you hold your flashlight on it.
+- **Ways out** (puzzle solutions are randomised every night):
+  - Ending A: survive until 6:00 AM.
+  - Ending B: keycard, then fuse, then main breaker, then the emergency exit.
+  - Ending C: the safe code is split across two notes. The safe holds the manager's car keys.
+    Pour diesel into the generator, start it (loudly), and drive out through the parking gate.
+  - Bad ending: drive off with something chasing you.
+  - Secret ending: find the four VHS tapes and watch them on the security office VCR.
+- **Survival**: hide in wardrobes, lockers, under beds and tables. Manage the flashlight battery.
+  Use a 4-slot inventory. Throw items as distractions.
+- **Saving**: autosave, plus staff time clocks you can punch to save.
+- **Difficulties**: four, from Normal to Hardcore (permadeath).
+- **Look and feel**: analog VHS filter (can be switched off in Settings), a "low-res" option for
+  slow devices, positional audio with room reverb, rare and sudden jumpscares.
+- **Controls**: keyboard and mouse with rebindable keys, or touch controls on phones and tablets.
+- **Assets**: all 3D models, textures and sounds are generated in code. No external assets.
+
+## Co-op
+
+Open **Co-op** in the menu. One player picks **Host a night** and gets a 5-letter code. Up to five
+others enter that code under **Join**. When everyone is in, the host starts the night.
+
+How it works:
+
+- The host's browser runs the night: creatures, doors, items, puzzles and the clock.
+- Guests send their own movement and actions, and draw what the host sends back about
+  15 times a second.
+- The browsers connect directly to each other (WebRTC through PeerJS). The free public PeerJS
+  server only introduces them, so there is no game server to run or pay for.
+- The creatures go after whoever is closest. A player who dies watches the others.
+
+Limits:
+
+- A few strict networks (some corporate or school networks, some mobile carriers) block direct
+  browser-to-browser connections. On those, joining fails.
+- Lag depends on the host's connection.
+- To use your own matchmaking server, run `npx peerjs --port 9000` and open the game with
+  `?peer=yourhost:9000`.
 
 ## Code structure
 
 ```
-src/core      Game loop, input, settings, difficulty
-src/world     Map layout, materials, furniture, level build, doors and hiding spots
+src/core      Game loop, input, settings, difficulty, puzzles and endings (Story)
+src/world     Map layout, materials, furniture, level build (incl. EastWing), doors and hiding spots
 src/ai        Grid navigation (A*), line of sight, sound occlusion
-src/monsters  The Tall Man: model + animation, and AI
+src/monsters  Creature models (stop-motion core in Flesh.ts) and AI
 src/player    First-person controller, flashlight, inventory, hiding
-src/systems   Procedural positional audio
-src/ui        HUD, menus, settings, touch controls
+src/net       Co-op: PeerJS link, lobby, host snapshots, remote players
+src/systems   Procedural positional audio, analog VHS post-process, saves
+src/ui        HUD, menus, settings, keypad, touch controls
 ```
 
 ## Roadmap
 
-1. ~~Playable foundation~~ (this version)
-2. Complete environment: restaurant, cafeteria kitchen, manager's office, underground storage, parking
-3. Remaining monsters: The Customer, The Night Employee, The Unknown (The Crawler is in: arrives at 3:00 AM)
-4. Full gameplay: more puzzles, randomised solutions, secret and bad endings, save points
-5. Online multiplayer, 2–6 players
-6. Polish: graphics, animation, sound, performance
-7. Public release
+1. ~~Playable foundation~~
+2. ~~Complete environment~~
+3. ~~Remaining monsters~~
+4. ~~Full gameplay: puzzles, randomised solutions, secret and bad endings, save points~~
+5. ~~Online multiplayer, 2–6 players~~
+6. ~~Polish~~
+7. ~~Public release (1.0.0)~~
 
-### Multiplayer: what it needs
+## Release on itch.io
 
-Multiplayer is **not** in this build. Real online play needs a server that stays running and
-supports WebSockets: for example Node.js + Colyseus hosted on Fly.io, Railway or Render (from roughly
-$5/month). The server runs the monsters, doors and clock; the browsers only send input and draw.
-A static page host alone cannot do this.
+Each GitHub release has `s013-web-<version>.zip` attached, which is the contents of `dist/`.
+On itch.io, create an HTML project, upload the zip, and tick "This file will be played in the
+browser".
