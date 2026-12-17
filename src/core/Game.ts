@@ -6,7 +6,8 @@ import { TallMan } from '../monsters/TallMan';
 import { Player } from '../player/Player';
 import { Audio } from '../systems/Audio';
 import { Input } from './Input';
-import { DIFFS, Difficulty, DiffParams, NoiseEvent, PlayerView } from './Types';
+import { DIFFS, Difficulty, DiffParams, NoiseEvent, PlayerView, EndKind } from './Types';
+import { Story } from './Story';
 import { ITEM_NAMES, ItemKind, WorldItem, HideSpot, Door } from '../world/Entities';
 import { areaAt } from '../world/MapData';
 import type { UI } from '../ui/UI';
@@ -39,6 +40,7 @@ export class Game {
   private itemId = 0; private powerFlickerDone = false;
   private builtQuality = -1;
   stats = { start: 0 };
+  story = new Story(this);
   analog: Analog;
   private envMap: THREE.Texture | null = null;
   // jumpscares: rare, sudden, aggressive
@@ -135,12 +137,11 @@ export class Game {
   start(diff: Difficulty, save?: SaveData) {
     this.audio.init();
     this.build(save ? save.diff : diff);
-    if (save) this.restore(save); else this.spawnItems();
+    if (save) this.restore(save); else { this.spawnItems(); this.story.setup(); }
     this.mode = 'playing';
     this.ui.showHud(true);
     if (save) {
-      this.ui.objective(this.power ? 'The exit has power. Get to the emergency exit — east loading corridor.' : this.fuseIn ? 'Throw the main breaker. It will be loud.'
-        : this.player.has('fuse') ? 'Insert the fuse in the electrical room panel (staff wing).' : 'Survive until 6:00 AM — or find a way out of S-013.');
+      this.story.refreshObjective();
       this.ui.toast(`${fmtClock(Math.floor(this.hour * 60))} — you are back where you last felt safe.`, 4);
     } else {
       this.ui.objective('Survive until 6:00 AM — or find a way out of S-013.');
@@ -183,17 +184,18 @@ export class Game {
 
   // ------------------------------------------------------------------ save / load
   private saveT = 15;
-  autosave() {
-    if (this.mode !== 'playing' || !this.player.alive) return;
+  autosave(force = false) {
+    if ((this.mode !== 'playing' && !force) || !this.player.alive) return;
     const p = this.player, m = this.monster;
     writeSave({
-      v: 1, diff: this.diffKey, time: this.time, savedAt: Date.now(),
+      v: 2, diff: this.diffKey, time: this.time, savedAt: Date.now(),
       player: { x: p.pos.x, z: p.pos.z, yaw: p.yaw, health: p.health, battery: p.battery, inv: p.inv.slice(), selected: p.selected },
       items: this.items.filter((i) => !i.vel).map((i) => ({ k: i.kind, p: [i.pos.x, i.pos.y, i.pos.z], taken: i.taken })),
       doors: this.level.doors.map((d) => ({ open: d.open, locked: d.locked })),
       fuseIn: this.fuseIn, power: this.power, notes: [...this.seenNotes],
       monster: { x: m.pos.x, z: m.pos.z, known: [...m.knownSpots], heat: [...m.heat], runMul: m.runMul },
       stats: { hides: p.stats.hides, items: p.stats.items, spotted: m.stats.spotted },
+      story: { ...this.story.s },
     });
   }
   private restore(s: SaveData) {
@@ -211,6 +213,7 @@ export class Game {
       door.open = d.open; door.angle = d.open ? 1.45 : 0; door.update(0); door.locked = d.locked;
       if (door.kind === 'key' && !d.locked) (door.light!.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55);
     });
+    this.story.restore(s.story);
     s.notes.forEach((n) => this.seenNotes.add(n));
     if (s.fuseIn) { this.fuseIn = true; (L.fuseSlot.material as THREE.MeshStandardMaterial).emissive.setHex(0xffaa00); }
     if (s.power) {
@@ -237,16 +240,17 @@ export class Game {
     this.items = [];
   }
 
+  spawnItem(k: ItemKind, p: THREE.Vector3) {
+    const mesh = makeItemMesh(k); mesh.position.copy(p); this.scene.add(mesh);
+    this.items.push({ id: this.itemId++, kind: k, mesh, pos: p.clone(), taken: false });
+  }
   private spawnItems() {
-    const sp = this.level.spawns, pick = <T>(a: T[], n: number) => [...a].sort(() => Math.random() - 0.5).slice(0, n);
-    const add = (k: ItemKind, p: THREE.Vector3) => {
-      const mesh = makeItemMesh(k); mesh.position.copy(p); this.scene.add(mesh);
-      this.items.push({ id: this.itemId++, kind: k, mesh, pos: p.clone(), taken: false });
-    };
+    const sp = this.level.spawns, ea = this.level.east.spawns, pick = <T>(a: T[], n: number) => [...a].sort(() => Math.random() - 0.5).slice(0, n);
+    const add = (k: ItemKind, p: THREE.Vector3) => this.spawnItem(k, p);
     add('keycard', pick(sp.keycard, 1)[0]);
     add('fuse', pick(sp.fuse, 1)[0]);
-    pick(sp.battery, this.diff.batteries).forEach((p) => add('battery', p));
-    pick(sp.medkit, this.diff.medkits).forEach((p) => add('medkit', p));
+    pick([...sp.battery, ...ea.battery], this.diff.batteries + 2).forEach((p) => add('battery', p));
+    pick([...sp.medkit, ...ea.medkit], this.diff.medkits + 1).forEach((p) => add('medkit', p));
   }
 
   // ------------------------------------------------------------------ helpers
@@ -308,7 +312,7 @@ export class Game {
       return { label: `Leave the ${h.kind === 'bed' ? 'bed' : h.kind === 'table' ? 'table' : h.kind}`, ok: true, use: () => p.exitHide() };
     }
     for (const it of this.items) if (!it.taken) consider(it.pos, 2.3, () => ({
-      label: p.inv.includes(null) ? `Pick up ${ITEM_NAMES[it.kind]}` : 'Inventory full (G to throw something)', ok: p.inv.includes(null),
+      label: it.kind === 'tape' || p.inv.includes(null) ? `Pick up ${ITEM_NAMES[it.kind]}` : 'Inventory full (G to throw something)', ok: it.kind === 'tape' || p.inv.includes(null),
       use: () => this.pickup(it),
     }));
     for (const d of this.level.doors) consider(new THREE.Vector3(d.x, 1.1, d.z), 2.3, () => this.doorFocus(d));
@@ -319,11 +323,12 @@ export class Game {
     this.level.notes.forEach((n, i) => consider(new THREE.Vector3(n.x, n.y, n.z), 2.0, () => ({ label: `Read: ${n.title}`, ok: true, use: () => { this.seenNotes.add(i); this.ui.note(n.title, n.text); } })));
     const L = this.level;
     consider(L.fuseBox, 2.2, () => this.fuseIn ? null : p.has('fuse')
-      ? { label: 'Insert the spare fuse', ok: true, use: () => { p.remove('fuse'); this.fuseIn = true; (L.fuseSlot.material as THREE.MeshStandardMaterial).emissive.setHex(0xffaa00); this.audio.click(); this.ui.objective('Throw the main breaker. It will be loud.'); } }
+      ? { label: 'Insert the spare fuse', ok: true, use: () => { p.remove('fuse'); this.fuseIn = true; (L.fuseSlot.material as THREE.MeshStandardMaterial).emissive.setHex(0xffaa00); this.audio.click(); this.story.refreshObjective(); } }
       : { label: 'Fuse panel — one fuse is missing', ok: false, use: () => this.audio.denied() });
     consider(L.breaker.position, 2.2, () => this.power ? null : this.fuseIn
       ? { label: 'Throw the main breaker (LOUD)', ok: true, use: () => this.throwBreaker() }
       : { label: 'Main breaker — it needs a working fuse first', ok: false, use: () => this.audio.denied() });
+    this.story.focus(consider);
     consider(L.exitDoor, 2.4, () => this.power
       ? { label: 'Push through the emergency exit', ok: true, use: () => this.end('escape') }
       : { label: 'Emergency exit — maglock has no power', ok: false, use: () => { this.audio.denied(); this.ui.toast('The exit is sealed. Something must power the maglock.', 3); } });
@@ -348,16 +353,19 @@ export class Game {
   }
 
   private pickup(it: WorldItem) {
+    if (it.kind === 'tape') { it.taken = true; this.scene.remove(it.mesh); this.player.stats.items++; this.story.takeTape(); this.autosave(); return; }
     if (!this.player.addItem(it.kind)) return;
     it.taken = true; this.scene.remove(it.mesh); this.audio.pickup();
     const hints: Partial<Record<ItemKind, string>> = {
       keycard: 'Staff keycard — opens the STAFF ONLY doors.', fuse: 'Spare fuse — the electrical room breaker needs one.',
       battery: 'Battery — press its number to swap it into the flashlight.', medkit: 'First aid kit — press its number to heal.',
+      fuel: 'Diesel can — the generator in the underground storage needs it.', carkeys: 'Manager\'s car keys — the car is in the underground parking.',
     };
     this.ui.toast(hints[it.kind]!, 3.5);
     if (this.monster.state !== 'chase') this.autosave();
     if (it.kind === 'keycard' && !this.fuseIn) this.ui.objective('Use the keycard on a STAFF ONLY door. Find the electrical room.');
     if (it.kind === 'fuse' && !this.fuseIn) this.ui.objective('Insert the fuse in the electrical room panel (staff wing).');
+    if (it.kind === 'carkeys') this.story.refreshObjective();
   }
 
   private throwItem() {
@@ -377,7 +385,7 @@ export class Game {
     this.emitNoise(L.breaker.position.x, L.breaker.position.z, 70, 'alarm', true);
     (L.exitLight.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55);
     for (const l of L.staffLights) { l.light.color.setHex(0xff2a10); l.flicker = 3; }
-    this.ui.objective('The exit has power. Get to the emergency exit — east loading corridor. RUN.');
+    this.ui.objective('The exit has power. Get to the emergency exit — south wall of the loading corridor. RUN.');
     this.ui.toast('The alarm is screaming through the whole store.', 4);
   }
 
@@ -572,6 +580,7 @@ export class Game {
     for (const d of this.level.doors) { d.update(dt); d.collider.enabled = !d.open && d.angle < 0.5; }
     this.updateItems(dt);
     this.updateEvents(dt);
+    this.story.update(dt);
     while (this.noises.length && this.noises[0].t < this.time - 3) this.noises.shift();
     this.focus = this.computeFocus();
     this.audio.updateListener(this.cam);
@@ -621,7 +630,10 @@ export class Game {
     if (this.dyingT > 1.35) { (document.getElementById('fx-black') as HTMLElement).style.transition = 'none'; this.end('dead'); }
   }
 
-  end(kind: 'survive' | 'escape' | 'dead') {
+  /** First trip downstairs. */
+  onEnterBasement() { this.audio.silence(3); }
+
+  end(kind: EndKind) {
     if (this.mode === 'over') return;
     this.mode = 'over'; this.input.enabled = false; this.input.releaseLock(); this.player.flashlightOn = false;
     // a finished night (or a hardcore death) ends the save; an ordinary death keeps the last checkpoint
@@ -662,6 +674,24 @@ function makeItemMesh(k: ItemKind): THREE.Object3D {
     mk(new THREE.CylinderGeometry(0.025, 0.025, 0.1, 12), new THREE.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.6 }), 0.025).rotation.z = Math.PI / 2;
     for (const s of [-1, 1]) mk(new THREE.CylinderGeometry(0.027, 0.027, 0.02, 12), glow, 0.025).position.x = s * 0.055;
     g.children.slice(1).forEach((c) => (c.rotation.z = Math.PI / 2));
+  } else if (k === 'fuel') {
+    const red = new THREE.MeshStandardMaterial({ color: 0x9a1a12, roughness: 0.45, metalness: 0.3 });
+    mk(new THREE.BoxGeometry(0.3, 0.36, 0.16), red, 0.18);
+    mk(new THREE.BoxGeometry(0.2, 0.04, 0.04), red, 0.39);
+    mk(new THREE.CylinderGeometry(0.025, 0.025, 0.08, 10), glow, 0.38).position.x = 0.11;
+  } else if (k === 'carkeys') {
+    const metal = new THREE.MeshStandardMaterial({ color: 0xcfd3d6, metalness: 0.9, roughness: 0.25 });
+    mk(new THREE.BoxGeometry(0.05, 0.016, 0.09), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5 }), 0.01);
+    mk(new THREE.BoxGeometry(0.014, 0.005, 0.07), metal, 0.01).position.z = 0.075;
+    mk(new THREE.TorusGeometry(0.025, 0.005, 6, 16), glow, 0.01).rotation.x = Math.PI / 2;
+  } else if (k === 'tape') {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d')!;
+    x.fillStyle = '#151515'; x.fillRect(0, 0, 128, 64); x.fillStyle = '#e8e2cf'; x.fillRect(10, 8, 108, 22);
+    x.fillStyle = '#333'; x.font = 'bold 14px monospace'; x.fillText('S-013', 16, 24); x.fillStyle = '#000'; x.fillRect(30, 38, 68, 18);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const top = new THREE.MeshStandardMaterial({ map: t, emissive: 0x222222, emissiveMap: t, emissiveIntensity: 0.5, roughness: 0.6 });
+    const side = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.5 });
+    mk(new THREE.BoxGeometry(0.188, 0.025, 0.104), [side, side, top, side, glow, side] as unknown as THREE.Material, 0.013).rotation.y = 0.3;
   } else {
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!;
     x.fillStyle = '#eeeeee'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#c0141a'; x.fillRect(26, 12, 12, 40); x.fillRect(12, 26, 40, 12);

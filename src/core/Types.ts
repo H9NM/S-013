@@ -39,3 +39,5 @@ export interface PlayerView {
   alive: boolean;
   forward: THREE.Vector3;
 }
+
+export type EndKind = 'survive' | 'escape' | 'drive' | 'secret' | 'bad' | 'dead';

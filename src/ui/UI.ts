@@ -5,7 +5,7 @@ import { ACTION_LABELS, Action, DEFAULT_BINDINGS } from '../core/Input';
 import type { Settings } from '../core/Settings';
 import { saveSettings } from '../core/Settings';
 import { readSave } from '../systems/Save';
-import { DIFFS } from '../core/Types';
+import { DIFFS, EndKind } from '../core/Types';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const ICON: Record<ItemKind, string> = {
@@ -13,10 +13,14 @@ const ICON: Record<ItemKind, string> = {
   keycard: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2" fill="#1f4fa0"/><rect x="3" y="9" width="18" height="2.5" fill="#e8e4da"/><rect x="5" y="14" width="6" height="2" fill="#e8e4da"/></svg>',
   fuse: '<svg viewBox="0 0 24 24"><rect x="6" y="9" width="12" height="6" rx="1" fill="#e8e2d0"/><rect x="3" y="9" width="3" height="6" fill="#bbb"/><rect x="18" y="9" width="3" height="6" fill="#bbb"/></svg>',
   medkit: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2" fill="#eee"/><rect x="10.5" y="8" width="3" height="9" fill="#c0141a"/><rect x="7.5" y="11" width="9" height="3" fill="#c0141a"/></svg>',
+  fuel: '<svg viewBox="0 0 24 24"><path d="M6 6h9l3 3v11H6z" fill="#b8201c"/><rect x="8" y="3" width="5" height="3" fill="#333"/><rect x="9" y="11" width="6" height="5" fill="none" stroke="#f1c40f" stroke-width="1.5"/></svg>',
+  carkeys: '<svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4" fill="none" stroke="#ddd" stroke-width="2"/><rect x="11" y="11" width="10" height="2" fill="#ddd"/><rect x="17" y="13" width="2" height="3" fill="#ddd"/></svg>',
+  tape: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="1" fill="#222" stroke="#666"/><circle cx="9" cy="12.5" r="2" fill="#ddd"/><circle cx="15" cy="12.5" r="2" fill="#ddd"/></svg>',
 };
 const DESC: Record<ItemKind, string> = {
   battery: 'Swap into the flashlight (+65%). Or throw it as a distraction.',
   keycard: 'Opens STAFF ONLY doors.', fuse: 'Fits the breaker panel in the electrical room.', medkit: 'Restores 60 health.',
+  fuel: 'Diesel for the generator in the underground storage.', carkeys: "The manager's car keys. The car is in the underground parking.", tape: 'A VHS tape. Play it in the security office.',
 };
 
 export class UI {
@@ -82,6 +86,31 @@ export class UI {
     $('note-title').textContent = title; $('note-text').textContent = text; $('note').hidden = false;
     this.game.input.ignoreUnlock = true; this.game.input.releaseLock();
   }
+  /** Four-digit keypad; calls back once all four digits are in. */
+  keypad(cb: (code: string) => void) {
+    let code = ''; const disp = $('kp-disp'), keys = $('kp-keys');
+    const show = () => { disp.textContent = (code + '____').slice(0, 4).split('').join(' '); disp.className = ''; };
+    const close = () => { $('keypad').hidden = true; removeEventListener('keydown', kd, true); if (this.game.mode === 'playing') this.game.input.requestLock(); };
+    const press = (d: string) => {
+      if (d === 'C') { code = ''; show(); return; }
+      if (d === 'OK' || code.length >= 4) return;
+      code += d; show(); this.game.audio.click();
+      if (code.length === 4) {
+        const c = code;
+        setTimeout(() => { close(); cb(c); }, 250);
+      }
+    };
+    const kd = (e: KeyboardEvent) => {
+      if (/^(Digit|Numpad)\d$/.test(e.code)) { e.preventDefault(); e.stopPropagation(); press(e.code.slice(-1)); }
+      else if (e.code === 'Backspace') { e.preventDefault(); code = code.slice(0, -1); show(); }
+      else if (e.code === 'Escape' || e.code === this.settings.bindings.interact) { e.preventDefault(); e.stopPropagation(); close(); }
+    };
+    keys.innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'OK'].map((d) => `<button data-d="${d}">${d}</button>`).join('');
+    keys.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => press(b.dataset.d!)));
+    $('kp-close').onclick = close;
+    show(); $('keypad').hidden = false; addEventListener('keydown', kd, true);
+    this.game.input.ignoreUnlock = true; this.game.input.releaseLock();
+  }
   closeNote() { $('note').hidden = true; if (this.game.mode === 'playing') this.game.input.requestLock(); }
   toggleInventory() { this.invOpen = !this.invOpen; $('inventory').hidden = !this.invOpen; this.lastInvKey = ''; }
 
@@ -116,11 +145,14 @@ export class UI {
     document.querySelector('#tbtns [data-a=flashlight]')?.classList.toggle('on', p.flashlightOn);
   }
 
-  ending(kind: 'survive' | 'escape' | 'dead', s: { difficulty: string; clock: string; spotted: number; hides: number; items: number; notes: number; hardcore: boolean }) {
-    const el = $('ending'); el.classList.toggle('dead', kind === 'dead');
+  ending(kind: EndKind, s: { difficulty: string; clock: string; spotted: number; hides: number; items: number; notes: number; hardcore: boolean }) {
+    const el = $('ending'); el.classList.toggle('dead', kind === 'dead' || kind === 'bad');
     const T = {
       survive: ['ENDING A — SURVIVED', '6:00 AM', 'The fluorescent lights stutter on, one aisle at a time. Somewhere in the warehouse, something very tall folds itself back into the dark. The day crew finds you sitting by the tills, not speaking.'],
       escape: ['ENDING B — ESCAPED', 'You got out', 'The maglock clunks open and you fall into the cold air of the car park. Behind the glass, the store is perfectly still. Then, at the far end of the kitchens, a pale shape steps into view and watches you leave.'],
+      drive: ['ENDING C — DRIVEN OUT', 'Headlights', 'The gate shudders up and you floor it up the ramp, into a grey dawn that has not quite started. In the mirror the parking garage shrinks to a square of light. Nothing follows. You don\'t look again until the city.'],
+      bad: ['BAD ENDING — PASSENGER', 'Not alone', 'You make it up the ramp and onto the empty road. At the first red light the rear-view mirror is full of a long, pale face, folded up on the back seat, smiling at you. It has been there since the garage.'],
+      secret: ['SECRET ENDING — THE NEW SHIFT', 'Welcome back', 'You sit. The static on the little television resolves into a picture: the showroom, at night, from a camera high in the ceiling. Someone small is walking in through the glass doors with a flashlight. You know exactly what is going to happen to them. Your shift starts now.'],
       dead: [s.hardcore ? 'HARDCORE — PERMADEATH' : 'YOU DID NOT MAKE IT', 'Found', 'The night crew roster will list you as "did not clock out".'],
     }[kind];
     $('end-kicker').textContent = T[0]; $('end-title').textContent = T[1]; $('end-text').textContent = T[2];

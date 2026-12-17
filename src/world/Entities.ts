@@ -14,14 +14,14 @@ export interface HideSpot {
   occupied: boolean;
 }
 
-export type ItemKind = 'battery' | 'keycard' | 'fuse' | 'medkit';
+export type ItemKind = 'battery' | 'keycard' | 'fuse' | 'medkit' | 'fuel' | 'carkeys' | 'tape';
 export const ITEM_NAMES: Record<ItemKind, string> = {
-  battery: 'Battery', keycard: 'Staff keycard', fuse: 'Spare fuse', medkit: 'First aid kit',
+  battery: 'Battery', keycard: 'Staff keycard', fuse: 'Spare fuse', medkit: 'First aid kit', fuel: 'Diesel can', carkeys: "Manager's car keys", tape: 'VHS tape',
 };
 
 export interface WorldItem { id: number; kind: ItemKind; mesh: THREE.Object3D; pos: THREE.Vector3; vel?: THREE.Vector3; taken: boolean; }
 
-export type DoorKind = 'normal' | 'key' | 'exit';
+export type DoorKind = 'normal' | 'key' | 'exit' | 'secret';
 export class Door {
   open = false;
   angle = 0;

@@ -4,6 +4,7 @@ import { World, NAV_RES, NAV_W } from './World';
 import type { Mats } from './Materials';
 import { Door, DoorKind, HideSpot, Note } from './Entities';
 import * as F from './Furniture';
+import { buildEast, East } from './EastWing';
 
 export interface Lamp { light: THREE.PointLight; base: number; fixture: THREE.Mesh; area: string; flicker: number; }
 export interface Level {
@@ -19,6 +20,7 @@ export interface Level {
   playerStart: THREE.Vector3; monsterStart: THREE.Vector3;
   creepyCart: THREE.Object3D;
   staffLights: Lamp[];
+  east: East;
 }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -28,7 +30,7 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
   const hides: HideSpot[] = []; const dyn: THREE.Object3D[] = [];
   const ctx: F.Ctx = { w, m, scene, hides, dyn };
   const doors: Door[] = [];
-  const isStaff = (c: number) => c >= 22;
+  const isStaff = (c: number) => c >= 22 && c <= 31;
 
   // ---------- floors & ceiling ----------
   w.box(m.floorWare, 22, -0.05, 9, 40, 0.1, 14);          // warehouse
@@ -82,13 +84,13 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
   // ---------- doors ----------
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const ch = MAP[r][c];
-    if (ch !== 'D' && ch !== 'K') continue;
-    const kind: DoorKind = ch === 'K' ? 'key' : 'normal';
+    if (ch !== 'D' && ch !== 'K' && ch !== 'H') continue;
+    const kind: DoorKind = ch === 'K' ? 'key' : ch === 'H' ? 'secret' : 'normal';
     const axis: 'x' | 'z' = cellAt(c - 1, r) !== '#' && cellAt(c + 1, r) !== '#' ? 'x' : 'z';
     const cx = c * CELL + 1, cz = r * CELL + 1, half = 0.7, DH = 2.4;
     const wm = isStaff(c) ? m.wallStaff : m.wall;
     let pivot: THREE.Object3D, col;
-    const panelMat = kind === 'key' ? m.metal : m.white;
+    const panelMat = kind === 'key' ? m.metal : kind === 'secret' ? m.wallStaff : m.white;
     if (axis === 'x') {
       w.box(wm, cx, WALL_H / 2, cz - 1 + (1 - half) / 2, CELL, WALL_H, 1 - half, true, WALL_H + 2);
       w.box(wm, cx, WALL_H / 2, cz + 1 - (1 - half) / 2, CELL, WALL_H, 1 - half, true, WALL_H + 2);
@@ -127,11 +129,11 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
     doors.push(d);
   }
 
-  // ---------- emergency exit (east wall, x=62) ----------
-  const exitDoorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.3, 1.4), m.red); exitDoorMesh.position.set(62.0, 1.15, 43); scene.add(exitDoorMesh);
-  w.box(m.metal, 61.9, 1.05, 43, 0.12, 0.06, 1.2);
-  const exitLight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.14), m.redLamp.clone()); exitLight.position.set(61.94, 1.5, 44.0); scene.add(exitLight);
-  const es = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.8), m.exitSign); es.position.set(61.95, 2.7, 43); scene.add(es);
+  // ---------- emergency exit (south wall of the loading corridor) ----------
+  const exitDoorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.3, 0.08), m.red); exitDoorMesh.position.set(57, 1.15, 45.97); scene.add(exitDoorMesh);
+  w.box(m.metal, 57, 1.05, 45.9, 1.2, 0.06, 0.12);
+  const exitLight = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.1), m.redLamp.clone()); exitLight.position.set(58.0, 1.5, 45.94); scene.add(exitLight);
+  const es = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.3, 0.06), m.exitSign); es.position.set(57, 2.7, 45.95); scene.add(es);
 
   // ---------- section signs (landmarks) ----------
   F.sign(ctx, 11, 3.3, 19.5, 0, 'BEDROOMS', 'Section 2');
@@ -241,6 +243,8 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
     [32, 22, 0xfff0d0, 1, 'Living rooms'], [28, 38, 0xfff0d0, 1, 'Kitchens'], [8, 41, 0xa0c0ff, 0, 'Entrance'],
     [46, 10, 0xcfe4ff, 1, 'Staff'], [46, 32, 0xcfe4ff, 0, 'Staff'], [46, 21, 0xcfe4ff, 0, 'Staff'], [56, 7, 0x80ffb0, 1, 'Staff'], [56, 20, 0xff3010, 1, 'Staff'],
     [56, 33, 0x9fb0ff, 0, 'Staff'], [54, 43, 0xe0ffe0, 1, 'Staff'],
+    [69, 8, 0xffd9a0, 1, 'Restaurant'], [80, 13, 0xffd9a0, 0, 'Restaurant'], [90, 9, 0xd8ecff, 1, 'Kitchen'],
+    [71, 25, 0xcfe4ff, 1, 'Corridor'], [88, 25, 0xffe2b0, 0, 'Office'],
   ];
   const lamps: Lamp[] = [];
   for (const [x, z, col, prio, area] of lampDefs) {
@@ -280,10 +284,11 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
     V(18, 0, 28.0), V(8, 0, 33.5), V(25, 0, 30.5), V(35, 0, 24.5), V(39, 0, 30.0), V(24, 0, 42.5), V(35, 0, 41.5), V(8, 0, 38.5), V(12, 0, 44)];
   const staffPatrol = [V(46, 0, 4), V(46, 0, 20), V(46, 0, 37), V(56, 0, 10), V(57, 0, 20), V(58, 0, 31), V(54, 0, 43)];
 
+  const east = buildEast(ctx);
   w.finalize();
   return {
     world: w, doors, hides, lamps, notes, spawns, patrol, staffPatrol,
-    fuseBox: V(61.2, 1.5, 19.9), breaker, fuseSlot, exitDoor: V(61.2, 1.2, 43), exitLight,
+    fuseBox: V(61.2, 1.5, 19.9), breaker, fuseSlot, exitDoor: V(57, 1.2, 45.5), exitLight, east,
     playerStart: V(7.5, 0, 43.5), monsterStart: V(36, 0, 5.2), creepyCart,
     staffLights: lamps.filter((l) => l.area === 'Staff'),
   };
