@@ -8,6 +8,7 @@ export class TallManModel {
   shoulders: THREE.Object3D[] = []; elbows: THREE.Object3D[] = []; fingers: THREE.Object3D[][] = [];
   eyes: THREE.Mesh[] = [];
   eyeMat: THREE.MeshStandardMaterial;
+  glowMat: THREE.SpriteMaterial;
   // animation state
   phase = 0; run = 0; search = 0; attack = 0; duck = 0; jawOpen = 0; twitch = 0; t = 0;
   headYaw = 0; headPitch = 0; targetHeadYaw = 0; targetHeadPitch = 0;
@@ -19,6 +20,10 @@ export class TallManModel {
     const cloth = new THREE.MeshStandardMaterial({ color: 0x1c1b1e, roughness: 0.95 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x050404, roughness: 1 });
     this.eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4d8, emissiveIntensity: 1.6 });
+    const gc = document.createElement('canvas'); gc.width = gc.height = 64; const gx = gc.getContext('2d')!;
+    const grd = gx.createRadialGradient(32, 32, 0, 32, 32, 32); grd.addColorStop(0, 'rgba(255,240,200,1)'); grd.addColorStop(0.15, 'rgba(255,200,120,0.7)'); grd.addColorStop(1, 'rgba(255,120,40,0)');
+    gx.fillStyle = grd; gx.fillRect(0, 0, 64, 64);
+    this.glowMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(gc), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
     const cap = (r: number, l: number, mat: THREE.Material) => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 4, 10), mat); m.castShadow = true; return m; };
 
     this.root.add(this.hips); this.hips.position.y = this.hipH;
@@ -37,12 +42,8 @@ export class TallManModel {
     this.hips.add(this.spine); this.spine.position.y = 0.05;
     const belly = cap(0.1, 0.3, skin); belly.position.y = 0.25; belly.scale.set(1, 1, 0.7); this.spine.add(belly);
     const chest = cap(0.17, 0.35, skin); chest.position.y = 0.62; chest.scale.set(1.15, 1, 0.62); this.spine.add(chest);
-    for (let i = 0; i < 5; i++) { // visible ribs
-      const rib = new THREE.Mesh(new THREE.TorusGeometry(0.17 - i * 0.008, 0.012, 5, 16, Math.PI), skin);
-      rib.position.set(0, 0.5 + i * 0.07, 0.04); rib.rotation.set(Math.PI / 2 + 0.25, 0, 0); rib.scale.set(1.15, 0.75, 1); this.spine.add(rib);
-    }
-    const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.16, 0.8, 10, 1, true), new THREE.MeshStandardMaterial({ color: 0x232126, roughness: 1, side: THREE.DoubleSide }));
-    coat.position.y = 0.55; coat.scale.z = 0.7; coat.castShadow = true; this.spine.add(coat);
+    const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.35, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0x141316, roughness: 1, side: THREE.DoubleSide }));
+    coat.position.y = 0.3; coat.scale.z = 0.7; coat.castShadow = true; this.spine.add(coat);
     // arms
     for (const s of [-1, 1]) {
       const sh = new THREE.Object3D(); sh.position.set(s * 0.27, 0.86, 0); this.spine.add(sh);
@@ -69,6 +70,7 @@ export class TallManModel {
     for (const s of [-1, 1]) {
       const socket = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), dark); socket.position.set(s * 0.05, 0.17, 0.115); socket.scale.set(1, 1.3, 0.6); this.head.add(socket);
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), this.eyeMat); eye.position.set(s * 0.05, 0.165, 0.14); this.head.add(eye); this.eyes.push(eye);
+      const glow = new THREE.Sprite(this.glowMat); glow.scale.setScalar(0.13); glow.position.set(s * 0.05, 0.165, 0.15); this.head.add(glow);
     }
     // jaw hinged under the cheekbones; opens far too wide
     this.jaw.position.set(0, 0.04, 0.02); this.head.add(this.jaw);
@@ -122,6 +124,7 @@ export class TallManModel {
     this.head.rotation.set(this.headPitch * 0.6, this.headYaw * 0.6, tw * 0.6 + Math.sin(this.t * 0.5) * 0.06 + S * 0.25);
     this.jaw.rotation.x = this.jawOpen * 0.9 + Math.sin(this.t * 2.2) * 0.02;
     this.eyeMat.emissiveIntensity = 1.2 + R * 1.5 + A * 2;
+    this.glowMat.opacity = Math.min(1, 0.55 + R * 0.3 + A * 0.3 + (Math.sin(this.t * 0.7) > 0.97 ? -0.5 : 0));
   }
 }
 

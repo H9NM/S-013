@@ -11,6 +11,7 @@ import { ITEM_NAMES, ItemKind, WorldItem, HideSpot, Door } from '../world/Entiti
 import { areaAt } from '../world/MapData';
 import type { UI } from '../ui/UI';
 import type { Settings } from './Settings';
+import { SaveData, writeSave, clearSave } from '../systems/Save';
 
 type Mode = 'menu' | 'playing' | 'paused' | 'dying' | 'over';
 interface Focus { label: string; use: () => void; ok: boolean; }
@@ -65,8 +66,8 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ setup
-  start(diff: Difficulty) {
-    this.audio.init();
+  /** Builds a fresh store, player and monster. */
+  private build(diff: Difficulty) {
     this.diffKey = diff; this.diff = DIFFS[diff];
     if (this.scene) this.dispose();
     const scene = (this.scene = new THREE.Scene());
@@ -99,15 +100,103 @@ export class Game {
       emitNoise: (x, z, r, k) => this.emitNoise(x, z, r, k, false),
     }, this.level.monsterStart);
     scene.add(this.monster.model.root);
-
-    this.spawnItems();
     this.time = 0; this.noises.length = 0; this.fuseIn = false; this.power = false; this.seenNotes.clear();
-    this.hourShown = 0; this.eventT = 25; this.powerFlickerDone = false; this.mode = 'playing';
+    this.hourShown = 0; this.eventT = 25; this.powerFlickerDone = false; this.saveT = 15;
+  }
+
+  /** Start a new night, or resume one from an autosave. */
+  start(diff: Difficulty, save?: SaveData) {
+    this.audio.init();
+    this.build(save ? save.diff : diff);
+    if (save) this.restore(save); else this.spawnItems();
+    this.mode = 'playing';
     this.ui.showHud(true);
-    this.ui.objective('Survive until 6:00 AM — or find a way out of S-013.');
-    this.ui.toast('12:00 AM — the store is closed. You are not alone.', 5);
+    if (save) {
+      this.ui.objective(this.power ? 'The exit has power. Get to the emergency exit — east loading corridor.' : this.fuseIn ? 'Throw the main breaker. It will be loud.'
+        : this.player.has('fuse') ? 'Insert the fuse in the electrical room panel (staff wing).' : 'Survive until 6:00 AM — or find a way out of S-013.');
+      this.ui.toast(`${fmtClock(Math.floor(this.hour * 60))} — you are back where you last felt safe.`, 4);
+    } else {
+      this.ui.objective('Survive until 6:00 AM — or find a way out of S-013.');
+      this.ui.toast('12:00 AM — the store is closed. You are not alone.', 5);
+      this.autosave();
+    }
     this.input.enabled = true; this.input.clear();
     this.input.requestLock();
+  }
+
+  // ------------------------------------------------------------------ menu backdrop
+  private menuT = 0;
+  /** The main menu is drawn over the live 3D store: a slow drift down an aisle, with something standing at the end of it. */
+  showMenuScene() {
+    this.build('normal');
+    this.mode = 'menu'; this.menuT = 0; this.audio.ctx?.resume();
+    this.player.flashlightOn = false;
+    const m = this.monster;
+    m.pos.set(MENU.monster[0], 0, MENU.monster[1]); m.yaw = MENU.monsterYaw;
+    m.model.root.position.copy(m.pos); m.model.root.rotation.y = m.yaw;
+    // a cold pool of light for it to stand in
+    const sl = new THREE.SpotLight(0x9fb2ff, 16, 9, 0.38, 0.9, 1.6);
+    sl.position.set(m.pos.x + 0.6, 4.1, m.pos.z - 0.4); sl.target.position.set(m.pos.x, 0, m.pos.z);
+    this.scene.add(sl, sl.target);
+  }
+  private tickMenu(dt: number) {
+    this.menuT += dt;
+    const t = this.menuT, [x, y, z] = MENU.cam;
+    this.cam.position.set(x + Math.sin(t * 0.13) * 0.35, y + Math.sin(t * 0.21) * 0.05, z + Math.sin(t * 0.09) * 0.25);
+    this.cam.rotation.set(MENU.pitch + Math.sin(t * 0.17) * 0.01, MENU.yaw + Math.sin(t * 0.11) * 0.03, 0, 'YXZ');
+    const mm = this.monster.model;
+    mm.targetHeadYaw = Math.sin(t * 0.3) * 0.15; mm.targetHeadPitch = -0.05; mm.jawOpen = 0.15 + Math.max(0, Math.sin(t * 0.4)) * 0.15;
+    mm.update(dt, 0);
+    for (const lp of this.level.lamps) {
+      if (Math.random() < dt * 0.15) lp.flicker = 0.3 + Math.random() * 0.5;
+      if (lp.flicker > 0) { lp.flicker -= dt; lp.light.intensity = Math.random() < 0.5 ? lp.base * 0.15 : lp.base; } else lp.light.intensity = lp.base;
+      (lp.fixture.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.2 * lp.light.intensity / lp.base;
+    }
+  }
+
+  // ------------------------------------------------------------------ save / load
+  private saveT = 15;
+  autosave() {
+    if (this.mode !== 'playing' || !this.player.alive) return;
+    const p = this.player, m = this.monster;
+    writeSave({
+      v: 1, diff: this.diffKey, time: this.time, savedAt: Date.now(),
+      player: { x: p.pos.x, z: p.pos.z, yaw: p.yaw, health: p.health, battery: p.battery, inv: p.inv.slice(), selected: p.selected },
+      items: this.items.filter((i) => !i.vel).map((i) => ({ k: i.kind, p: [i.pos.x, i.pos.y, i.pos.z], taken: i.taken })),
+      doors: this.level.doors.map((d) => ({ open: d.open, locked: d.locked })),
+      fuseIn: this.fuseIn, power: this.power, notes: [...this.seenNotes],
+      monster: { x: m.pos.x, z: m.pos.z, known: [...m.knownSpots], heat: [...m.heat], runMul: m.runMul },
+      stats: { hides: p.stats.hides, items: p.stats.items, spotted: m.stats.spotted },
+    });
+  }
+  private restore(s: SaveData) {
+    const p = this.player, m = this.monster, L = this.level;
+    this.time = s.time; this.hourShown = Math.floor(this.hour); this.powerFlickerDone = this.hour >= 3;
+    p.pos.set(s.player.x, 0, s.player.z); p.yaw = s.player.yaw; p.health = s.player.health; p.battery = s.player.battery;
+    p.inv = s.player.inv.slice(); p.selected = s.player.selected; p.stats.hides = s.stats.hides; p.stats.items = s.stats.items;
+    for (const it of s.items) {
+      if (it.taken) continue;
+      const mesh = makeItemMesh(it.k); const pos = new THREE.Vector3(...it.p); mesh.position.copy(pos); this.scene.add(mesh);
+      this.items.push({ id: this.itemId++, kind: it.k, mesh, pos, taken: false });
+    }
+    s.doors.forEach((d, i) => {
+      const door = L.doors[i]; if (!door) return;
+      door.open = d.open; door.angle = d.open ? 1.45 : 0; door.update(0); door.locked = d.locked;
+      if (door.kind === 'key' && !d.locked) (door.light!.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55);
+    });
+    s.notes.forEach((n) => this.seenNotes.add(n));
+    if (s.fuseIn) { this.fuseIn = true; (L.fuseSlot.material as THREE.MeshStandardMaterial).emissive.setHex(0xffaa00); }
+    if (s.power) {
+      this.power = true; L.breaker.rotation.z = -0.7;
+      (L.exitLight.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55);
+      for (const l of L.staffLights) l.light.color.setHex(0xff2a10);
+    }
+    m.pos.set(s.monster.x, 0, s.monster.z); m.lastPos.copy(m.pos); m.state = 'patrol'; m.stateT = 0;
+    s.monster.known.forEach(([k, v]) => m.knownSpots.set(k, v));
+    s.monster.heat.forEach((v, i) => (m.heat[i] = v)); m.runMul = s.monster.runMul; m.stats.spotted = s.stats.spotted;
+    // never wake up right next to it
+    if (Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z) < 20) { const far = L.patrol.reduce((a, b) => (b.distanceTo(p.pos) > a.distanceTo(p.pos) ? b : a)); m.pos.copy(far); }
+    this.cam.position.set(p.pos.x, 1.62, p.pos.z);
   }
 
   private dispose() {
@@ -151,6 +240,7 @@ export class Game {
 
   pause() {
     if (this.mode !== 'playing') return;
+    if (this.monster.state !== 'chase' && this.monster.state !== 'attack') this.autosave();
     this.mode = 'paused'; this.input.releaseLock(); this.input.enabled = false; this.ui.showPause(true);
     this.audio.ctx?.suspend();
   }
@@ -160,7 +250,8 @@ export class Game {
     this.audio.ctx?.resume(); this.input.requestLock();
   }
   quitToMenu() {
-    this.mode = 'menu'; this.input.enabled = false; this.input.releaseLock(); this.ui.showHud(false); this.audio.ctx?.suspend();
+    this.input.enabled = false; this.input.releaseLock(); this.ui.showHud(false);
+    this.showMenuScene();
   }
 
   private onAttacked(dmg: number, from: HideSpot | null) {
@@ -236,6 +327,7 @@ export class Game {
       battery: 'Battery — press its number to swap it into the flashlight.', medkit: 'First aid kit — press its number to heal.',
     };
     this.ui.toast(hints[it.kind]!, 3.5);
+    if (this.monster.state !== 'chase') this.autosave();
     if (it.kind === 'keycard' && !this.fuseIn) this.ui.objective('Use the keycard on a STAFF ONLY door. Find the electrical room.');
     if (it.kind === 'fuse' && !this.fuseIn) this.ui.objective('Insert the fuse in the electrical room panel (staff wing).');
   }
@@ -346,9 +438,10 @@ export class Game {
     requestAnimationFrame((tt) => this.frame(tt));
     const dt = Math.min(0.05, (t - this.last) / 1000 || 0.016); this.last = t;
     if (!this.scene) return;
+    if (this.mode === 'menu') { this.tickMenu(dt); this.renderer.render(this.scene, this.cam); return; }
     if (this.mode === 'playing' && !this.manual) this.tick(dt);
     else if (this.mode === 'dying') this.tickDying(dt);
-    if (this.mode !== 'menu') this.renderer.render(this.scene, this.cam);
+    this.renderer.render(this.scene, this.cam);
   }
 
   /** One simulation step (also driven directly by tests). */
@@ -377,6 +470,8 @@ export class Game {
     if (m.state === 'chase') fear = Math.max(fear, 0.85);
     if (p.hidden && md < 8) fear = Math.max(fear, 0.7);
     this.audio.heartbeat(dt, fear);
+    this.saveT -= dt;
+    if (this.saveT <= 0 && !p.hidden && m.state !== 'chase' && m.state !== 'attack' && md > 12) { this.saveT = 20; this.autosave(); }
     this.ui.updateHud(this, fear);
     if (this.hour >= 6 && p.alive) this.end('survive');
     inp.endFrame();
@@ -408,6 +503,8 @@ export class Game {
   end(kind: 'survive' | 'escape' | 'dead') {
     if (this.mode === 'over') return;
     this.mode = 'over'; this.input.enabled = false; this.input.releaseLock(); this.player.flashlightOn = false;
+    // a finished night (or a hardcore death) ends the save; an ordinary death keeps the last checkpoint
+    if (kind !== 'dead' || this.diffKey === 'hardcore') clearSave();
     const mins = Math.floor(this.hour * 60);
     const clock = fmtClock(mins);
     this.ui.ending(kind, {
@@ -419,6 +516,9 @@ export class Game {
 
   get area() { return areaAt(this.player.pos.x, this.player.pos.z); }
 }
+
+/** Menu backdrop shot: looking west down the main showroom aisle. */
+const MENU = { cam: [41.2, 1.55, 31.2], yaw: Math.PI / 2 - 0.04, pitch: 0.03, monster: [32.6, 38.2], monsterYaw: Math.atan2(8.6, -7.0) };
 
 export function fmtClock(mins: number) {
   const h = Math.floor(mins / 60), mm = mins % 60;

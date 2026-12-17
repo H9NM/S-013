@@ -69,28 +69,45 @@ h1, h2, h3 { font-family: Oswald, Impact, sans-serif; font-weight: 700; margin: 
 /* ---------- screens ---------- */
 .screen { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; }
 #menu { background:
-  radial-gradient(ellipse at 50% 120%, rgba(22,59,110,.45), transparent 60%),
-  repeating-linear-gradient(90deg, rgba(255,255,255,.015) 0 2px, transparent 2px 120px),
-  linear-gradient(#050608, #0b0d12); overflow: auto; }
+  radial-gradient(ellipse 60% 75% at 50% 52%, rgba(0,0,0,.55), transparent 70%),
+  radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,.92) 100%);
+  overflow: auto; }
 .menu-wrap { width: min(92vw, 560px); padding: 24px 0; text-align: center; }
-.logo .sign { display: inline-block; background: var(--blue); padding: 6px 30px 10px; border-bottom: 10px solid var(--yellow); box-shadow: 0 0 60px rgba(22,59,110,.8); animation: flick 7s infinite; }
-.logo .sign span { font: 700 clamp(64px, 16vw, 112px)/1 Oswald, Impact, sans-serif; color: #fff; letter-spacing: .03em; }
-@keyframes flick { 0%, 91%, 93.5%, 96%, 100% { opacity: 1 } 92%, 95% { opacity: .2 } }
-@media (prefers-reduced-motion: reduce) { .logo .sign { animation: none; } }
-.logo h1 { font-size: clamp(32px, 7vw, 46px); line-height: 1.05; margin-top: 22px; color: var(--ink); }
-.tag { color: var(--dim); margin: 0 0 28px; }
-nav { display: grid; gap: 10px; width: min(100%, 320px); margin: 0 auto; }
-nav button, .back, .row-btns button, .small { min-height: 48px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.04); border-radius: 6px; font-weight: 600; padding: 0 18px; }
-nav button:hover, .back:hover, .diffs button:hover { background: rgba(255,255,255,.1); }
-button.primary { background: var(--yellow); color: #111; border-color: var(--yellow); }
-button.primary:hover { background: #ffd83a; }
+.title { position: relative; display: inline-block; }
+.title span { display: block; font: 400 clamp(84px, 20vw, 150px)/0.95 "Rubik Dirt", Impact, sans-serif; color: #ece6da; letter-spacing: .02em;
+  text-shadow: 0 0 2px #000, 0 6px 30px rgba(0,0,0,.9), 0 0 60px rgba(140,10,10,.35); }
+.drips { position: absolute; left: 3%; top: 84%; width: 94%; height: 54px; opacity: .92; filter: drop-shadow(0 2px 2px #000); }
+.logo h1 { font: 400 clamp(30px, 7vw, 50px)/1.1 "Permanent Marker", cursive; margin: 26px 0 6px; color: #ece6da; transform: rotate(-3deg);
+  text-shadow: 0 3px 12px #000; border-bottom: 3px solid #8f0b0b; display: inline-block; padding: 0 10px 4px; }
+.logo h1 em, .tag em { color: #d01818; font-style: normal; }
+.tag { font: 400 clamp(17px, 3.6vw, 22px) "Permanent Marker", cursive; color: #ddd6c8; margin: 6px 0 26px; text-shadow: 0 2px 8px #000; }
+nav { display: grid; gap: 12px; width: min(100%, 360px); margin: 0 auto; }
+.mbtn { position: relative; display: grid; grid-template-columns: 34px 1fr 34px; align-items: center; min-height: 54px; padding: 0 16px;
+  font: 400 22px "Permanent Marker", cursive; letter-spacing: .03em; color: #e8e2d4; text-transform: uppercase;
+  background: linear-gradient(rgba(20,18,16,.82), rgba(10,9,8,.86)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='60' filter='url(%23n)' opacity='.6'/%3E%3C/svg%3E");
+  border: 2px solid rgba(220,210,190,.35); border-radius: 4px; box-shadow: inset 0 0 18px rgba(0,0,0,.9), 0 4px 14px rgba(0,0,0,.6); transition: transform .12s, border-color .12s; }
+.mbtn svg { width: 26px; height: 26px; fill: currentColor; }
+.mbtn span { grid-column: 2; display: grid; }
+.mbtn small { font: 600 12px Inter, sans-serif; text-transform: none; letter-spacing: 0; opacity: .75; }
+.mbtn:hover, .mbtn:focus-visible { border-color: #d01818; transform: translateX(3px); color: #fff; }
+.mbtn.primary { color: #141008; border-color: #fff0a0; font-size: 26px; min-height: 64px;
+  background: radial-gradient(circle at 88% 30%, rgba(150,10,10,.75) 0 7px, transparent 8px), radial-gradient(circle at 92% 70%, rgba(150,10,10,.6) 0 4px, transparent 5px),
+  radial-gradient(circle at 8% 80%, rgba(80,40,0,.5) 0 10px, transparent 14px),
+  linear-gradient(rgba(241,196,15,.94), rgba(214,160,0,.96)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='60' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-blend-mode: normal, normal, normal, multiply, normal; box-shadow: 0 0 26px rgba(241,196,15,.45), inset 0 0 14px rgba(90,50,0,.6); }
+.mbtn.primary:hover { color: #000; border-color: #fff; }
+nav button:not(.mbtn), .back, .row-btns button, .small { min-height: 48px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.04); border-radius: 6px; font-weight: 600; padding: 0 18px; }
+nav button:not(.mbtn):hover, .back:hover, .diffs button:hover { background: rgba(255,255,255,.1); }
+button.primary:not(.mbtn) { background: var(--yellow); color: #111; border-color: var(--yellow); }
 button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+#diff-pick h2 { font: 400 30px "Permanent Marker", cursive; }
+.warn { color: #ff8a7a; font-size: 14px; margin: -4px 0 12px; }
 .diffs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 14px; }
-.diffs button { text-align: left; padding: 14px 16px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.03); border-radius: 8px; min-height: 44px; }
+.diffs button { text-align: left; padding: 14px 16px; border: 1px solid rgba(255,255,255,.2); background: rgba(10,9,8,.85); border-radius: 8px; min-height: 44px; }
 .diffs b { display: block; font: 700 20px Oswald, sans-serif; }
 .diffs button[data-d=hardcore] b { color: #ff6b5b; }
 .diffs span { font-size: 13px; color: var(--dim); }
-.footer { color: var(--dim); font-size: 13px; margin-top: 28px; }
+.footer { color: #b8b1a3; font-size: 13px; margin-top: 26px; text-shadow: 0 1px 4px #000; }
 .panel { background: rgba(3,4,6,.88); backdrop-filter: blur(4px); overflow: auto; }
 .panel-in { width: min(94vw, 860px); padding: 28px 20px; }
 .panel-in.narrow { width: min(94vw, 460px); }

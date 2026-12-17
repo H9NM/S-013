@@ -144,6 +144,22 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
   // exit signs above showroom gaps
   for (const [x, z] of [[8, 16.95], [36, 16.95], [8, 36.95]] as const) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.28, 0.05), m.exitSign); e.position.set(x, 3.0, z); scene.add(e); }
 
+  // ---------- graffiti, blood, signs of what happened here ----------
+  F.graffiti(ctx, 4, 1.9, 36.03, 0, ['STAY', 'AWAY'], 2.4, 1.9);
+  F.graffiti(ctx, 44.03, 1.8, 24, Math.PI / 2, ['GOOD', 'NIGHT...'], 2.6, 1.7);
+  F.graffiti(ctx, 44.03, 2.0, 12, Math.PI / 2, [], 1.5, 1.5, 'smiley');
+  F.graffiti(ctx, 2.03, 1.3, 40.5, Math.PI / 2, [], 1.6, 1.0, 'hand');
+  F.graffiti(ctx, 28, 2.9, 18.03, 0, ["DON'T RUN"], 3.2, 0.9);
+  F.graffiti(ctx, 42.0 - 0.03, 1.6, 26.6, -Math.PI / 2, ['IT HEARS YOU'], 1.9, 0.8);
+  F.graffiti(ctx, 12, 1.4, 34.0 - 0.03 + 2.06, 0, [], 1.4, 0.9, 'hand');
+  F.bloodDecal(ctx, 9, 38.5, 1.6); F.bloodDecal(ctx, 27.5, 31.4, 2.2, true); F.bloodDecal(ctx, 21, 13, 1.8);
+  F.bloodDecal(ctx, 46, 29, 1.4); F.bloodDecal(ctx, 13, 42.5, 1.3); F.bloodDecal(ctx, 34, 31, 1.2);
+  F.wayfinding(ctx, 34.0, 3.0, 26.4, Math.PI / 2, ['Showroom', 'Self-service', 'Check-outs']);
+  { // a shopping cart on its side by the tills
+    const tc = F.makeCart(m); tc.position.set(12.6, 0.3, 42.3); tc.rotation.set(0, 0.5, Math.PI / 2); scene.add(tc);
+    w.addCollider(11.9, 13.3, 41.8, 42.8, 0.6);
+  }
+
   // ---------- bedrooms ----------
   F.rug(ctx, 6, 22.5, 3.6, 3.4, m.carpet); F.rug(ctx, 14, 22.5, 3.6, 3.4, m.rugRed); F.rug(ctx, 4.5, 30.5, 3.4, 3.6, m.carpet); F.rug(ctx, 15, 31, 3.4, 3.4, m.carpet);
   F.bed(ctx, 6, 22, 0, m.fabricBlue);
@@ -225,6 +241,14 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
     fixture.position.set(x, WALL_H - 0.05, z); scene.add(fixture);
     const light = new THREE.PointLight(col, 9, 15, 1.7); light.position.set(x, WALL_H - 0.4, z); scene.add(light);
     lamps.push({ light, base: light.intensity, fixture, area, flicker: 0 });
+  }
+  // warm display lamps left switched on in the room sets
+  for (const [x, z] of [[30, 27.5], [9.3, 31.5], [23.0, 18.8]] as const) {
+    if (quality === 0 && x !== 30) continue;
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.3, 12), new THREE.MeshStandardMaterial({ color: 0xffe2b0, emissive: 0xffb860, emissiveIntensity: 1.4 }));
+    shade.position.set(x, 1.65, z); scene.add(shade);
+    const light = new THREE.PointLight(0xffa050, 3.5, 8, 1.6); light.position.set(x, 1.5, z); scene.add(light);
+    lamps.push({ light, base: light.intensity, fixture: shade, area: 'lamp', flicker: 0 });
   }
   // dead fluorescent fixtures for ceiling detail
   for (let x = 6; x < 42; x += 8) for (let z = 4; z < 46; z += 8) w.box(m.lampOff, x, WALL_H - 0.04, z, 1.2, 0.05, 0.3);

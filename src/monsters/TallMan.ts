@@ -34,7 +34,7 @@ export class TallMan {
   lastKnown = new THREE.Vector3(); lastSeenT = -99; lastSeenVel = new THREE.Vector3();
   seesPlayer = false;
   private path: THREE.Vector3[] = []; private pathI = 0; private goal = new THREE.Vector3(); private repathT = 0;
-  private stuckT = 0; private lastPos = new THREE.Vector3();
+  private stuckT = 0; lastPos = new THREE.Vector3();
   private perceiveT = 0; private lastNoiseT = 0;
   private stepPhase = 0; private breathT = 2; private clickT = 4; private screechT = -99;
   private doorWait = 0;

@@ -83,7 +83,7 @@ export function makeMaterials(quality: number) {
   const carpet = canvasTex(256, (g, r) => { g.fillStyle = '#5a5a5e'; g.fillRect(0, 0, 256, 256); noise(g, r, 12000, 0.15); noise(g, r, 4000, 0.06, false); }, 8, 3);
 
   const m = {
-    floorShow: std({ map: tiles, roughness: 0.55, metalness: 0.05 }),
+    floorShow: std({ map: tiles, roughness: 0.3, metalness: 0.08 }),
     floorWare: std({ map: concrete, roughness: 0.9 }),
     floorStaff: std({ map: concrete, color: 0x9a9890, roughness: 0.85 }),
     wall: std({ map: wall, roughness: 0.95 }),

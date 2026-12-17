@@ -283,3 +283,59 @@ export function wallText(c: Ctx, x: number, y: number, z: number, yaw: number, l
 }
 
 export type { Ctx };
+
+/** Red paint / blood graffiti on a wall: transparent, dripping, hand-lettered. */
+export function graffiti(c: Ctx, x: number, y: number, z: number, yaw: number, lines: string[], w: number, h: number, kind: 'text' | 'smiley' | 'hand' = 'text') {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = Math.round(512 * h / w);
+  const g = cv.getContext('2d')!; const H = cv.height;
+  g.fillStyle = g.strokeStyle = 'rgba(120,8,8,0.92)';
+  const drip = (dx: number, dy: number) => { const len = 10 + Math.random() * H * 0.35; g.fillRect(dx, dy, 3 + Math.random() * 3, len); g.beginPath(); g.arc(dx + 2.5, dy + len, 3.5, 0, 7); g.fill(); };
+  if (kind === 'text') {
+    const fs = Math.round(H / (lines.length + 0.4));
+    g.font = `${fs}px "Permanent Marker", "Comic Sans MS", cursive`; g.textAlign = 'center';
+    lines.forEach((l, i) => {
+      const ty = (i + 0.85) * H / (lines.length + 0.25);
+      g.save(); g.translate(256, ty); g.rotate((Math.random() - 0.5) * 0.12); g.fillText(l, 0, 0); g.restore();
+      for (let k = 0; k < l.length * 1.5; k++) if (Math.random() < 0.55) drip(256 - g.measureText(l).width / 2 + Math.random() * g.measureText(l).width, ty - fs * 0.1);
+    });
+  } else if (kind === 'smiley') {
+    g.lineWidth = 14; g.beginPath(); g.arc(256, H / 2, H * 0.36, 0, 7); g.stroke();
+    g.beginPath(); g.arc(256, H / 2 + 10, H * 0.2, 0.2, Math.PI - 0.2); g.stroke();
+    g.fillRect(256 - 60, H / 2 - 60, 22, 40); g.fillRect(256 + 40, H / 2 - 60, 22, 40);
+    for (let k = 0; k < 10; k++) drip(256 - H * 0.36 + Math.random() * H * 0.72, H / 2 + Math.random() * H * 0.3);
+  } else {
+    for (let n = 0; n < 2; n++) { // two smeared handprints
+      const ox = 150 + n * 210, oy = H * 0.45 + n * 30;
+      g.beginPath(); g.ellipse(ox, oy, 55, 65, 0, 0, 7); g.fill();
+      for (let f = 0; f < 4; f++) { g.save(); g.translate(ox - 45 + f * 30, oy - 70); g.rotate((f - 1.5) * 0.15); g.fillRect(-11, -70, 22, 80); g.restore(); }
+      g.save(); g.translate(ox + 60, oy - 10); g.rotate(-0.8); g.fillRect(-10, -55, 20, 60); g.restore();
+      for (let k = 0; k < 6; k++) drip(ox - 50 + Math.random() * 100, oy + 40);
+    }
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  mesh.position.set(x, y, z); mesh.rotation.y = yaw; c.scene.add(mesh);
+}
+
+/** Dark, glossy blood pool / smear on the floor. */
+export function bloodDecal(c: Ctx, x: number, z: number, size: number, smear = false) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d')!;
+  g.fillStyle = 'rgba(70,4,4,0.95)';
+  const blob = (bx: number, by: number, r: number) => { g.beginPath(); for (let a = 0; a < 7; a += 0.4) { const rr = r * (0.75 + Math.random() * 0.4); g.lineTo(bx + Math.cos(a) * rr, by + Math.sin(a) * rr); } g.fill(); };
+  if (smear) { for (let i = 0; i < 40; i++) blob(40 + i * 4.5, 128 + Math.sin(i * 0.3) * 12, 14 - i * 0.25); }
+  else { blob(128, 128, 60); for (let i = 0; i < 18; i++) { const a = Math.random() * 7, d = 70 + Math.random() * 50; blob(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 3 + Math.random() * 9); } }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.15, metalness: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.rotation.x = -Math.PI / 2; m.rotation.z = Math.random() * 6; m.position.set(x, 0.012, z); c.scene.add(m);
+}
+
+/** Blue hanging wayfinding sign with arrows. */
+export function wayfinding(c: Ctx, x: number, y: number, z: number, yaw: number, rows: string[]) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 90 + rows.length * 70; const g = cv.getContext('2d')!;
+  g.fillStyle = '#1d3557'; g.fillRect(0, 0, cv.width, cv.height); g.strokeStyle = '#e8e4da'; g.lineWidth = 6; g.strokeRect(8, 8, cv.width - 16, cv.height - 16);
+  g.fillStyle = '#e8e4da'; g.font = '44px Arial, sans-serif';
+  rows.forEach((r, i) => { const ty = 80 + i * 70; g.fillText(r, 40, ty); g.fillText('→', 420, ty); });
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.15 });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.8 * cv.height / 512, 0.05), mat); mesh.position.set(x, y, z); mesh.rotation.y = yaw; c.scene.add(mesh);
+}

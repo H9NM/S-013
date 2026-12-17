@@ -4,6 +4,8 @@ import { ITEM_NAMES, ItemKind } from '../world/Entities';
 import { ACTION_LABELS, Action, DEFAULT_BINDINGS } from '../core/Input';
 import type { Settings } from '../core/Settings';
 import { saveSettings } from '../core/Settings';
+import { readSave } from '../systems/Save';
+import { DIFFS } from '../core/Types';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const ICON: Record<ItemKind, string> = {
@@ -24,10 +26,16 @@ export class UI {
 
   constructor(public settings: Settings) {}
 
-  bind(game: Game, onStart: (d: string) => void) {
-    this.game = game;
+  private onContinue: () => void = () => {};
+  bind(game: Game, onStart: (d: string) => void, onContinue: () => void) {
+    this.game = game; this.onContinue = onContinue;
+    $('b-continue').onclick = () => onContinue();
+    $('b-load').onclick = () => { $('ending').hidden = true; onContinue(); };
+    $('b-quit').onclick = () => { try { if (document.fullscreenElement) document.exitFullscreen(); } catch { /* */ } show('quit', 'menu'); };
+    $('b-unquit').onclick = () => { $('quit').hidden = true; this.backTo.pop(); $('menu').hidden = false; };
+    this.refreshContinue();
     const show = (id: string, from: string) => { this.backTo.push(from); $(from).hidden = true; $(id).hidden = false; };
-    $('b-new').onclick = () => { $('main-nav').hidden = true; $('diff-pick').hidden = false; (document.querySelector('[data-d=normal]') as HTMLElement).focus(); };
+    $('b-new').onclick = () => { $('main-nav').hidden = true; $('diff-pick').hidden = false; $('overwrite').hidden = !readSave(); (document.querySelector('[data-d=normal]') as HTMLElement).focus(); };
     document.querySelectorAll<HTMLButtonElement>('[data-d]').forEach((b) => (b.onclick = () => onStart(b.dataset.d!)));
     $('b-how').onclick = () => show('how', 'menu');
     $('b-settings').onclick = () => { this.buildSettings(); show('settings', 'menu'); };
@@ -53,7 +61,11 @@ export class UI {
     this.bindTouch();
   }
 
-  toMenu() { $('menu').hidden = false; $('diff-pick').hidden = true; $('main-nav').hidden = false; this.showHud(false); }
+  toMenu() { $('menu').hidden = false; $('diff-pick').hidden = true; $('main-nav').hidden = false; this.showHud(false); this.refreshContinue(); }
+  refreshContinue() {
+    const s = readSave(); $('b-continue').hidden = !s;
+    if (s) $('cont-info').textContent = `${fmtClock(Math.min(359, Math.floor((s.time / DIFFS[s.diff].hourSeconds) * 60)))} · ${DIFFS[s.diff].label}`;
+  }
 
   showHud(on: boolean) {
     $('hud').hidden = !on;
@@ -115,6 +127,7 @@ export class UI {
     const stat = (v: string | number, l: string) => `<div><b>${v}</b><span>${l}</span></div>`;
     $('end-stats').innerHTML = stat(s.clock, 'time reached') + stat(s.spotted, 'times spotted') + stat(s.hides, 'times hidden') + stat(s.items, 'items found') + stat(s.notes, 'notes read') + stat(s.difficulty, 'difficulty');
     $('b-again').textContent = kind === 'dead' && s.hardcore ? 'New hardcore night' : 'Play again';
+    $('b-load').hidden = !(kind === 'dead' && !s.hardcore && readSave());
     $('fx-black').style.opacity = kind === 'dead' ? '1' : '0.6';
     setTimeout(() => { el.hidden = false; $('hud').hidden = true; }, kind === 'dead' ? 600 : 300);
   }
