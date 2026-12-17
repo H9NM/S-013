@@ -185,6 +185,41 @@ export class Audio {
     for (let i = 0; i < 2; i++) { this.burst(p, 900 + Math.random() * 500, 2, run ? 0.5 : 0.3, 0.05, 'bandpass', i * (0.07 + Math.random() * 0.05)); this.burst(p, 160, 1, run ? 0.4 : 0.25, 0.08, 'lowpass', i * 0.08); }
     if (Math.random() < 0.3) this.burst(p, 2600, 6, 0.12, 0.03, 'bandpass', 0.15); // nails
   }
+  /** The Night Employee: a sharp two-tone whistle that carries through the whole store. */
+  whistle(pos: THREE.Vector3) {
+    if (!this.ctx) return; const p = this.panner(pos, 10, 0.4);
+    this.tone(p, 2600, 3100, 0.28, 0.3, 'sine'); this.tone(p, 3100, 2300, 0.5, 0.3, 'sine', 0.32); this.burst(p, 3000, 4, 0.08, 0.7, 'bandpass');
+  }
+  /** Shuffling shoes and a jangling key ring. */
+  employeeStep(pos: THREE.Vector3, run: boolean) {
+    if (!this.ctx) return; const p = this.panner(pos, run ? 3 : 2, 1.2);
+    this.burst(p, 600, 1.2, run ? 0.45 : 0.25, 0.1, 'bandpass'); this.burst(p, 120, 1, run ? 0.4 : 0.2, 0.1, 'lowpass');
+    if (Math.random() < 0.5) for (let i = 0; i < 3; i++) this.burst(p, 4200 + Math.random() * 1500, 9, 0.06, 0.04, 'bandpass', 0.03 + i * 0.05);
+  }
+  /** The Customer: hollow plastic creaking, a joint popping back into place. */
+  plastic(pos: THREE.Vector3, vol = 1) {
+    if (!this.ctx) return; const p = this.panner(pos, 2.5, 1.1);
+    for (let i = 0; i < 3; i++) this.burst(p, 700 + Math.random() * 600, 7, 0.25 * vol, 0.06, 'bandpass', i * (0.05 + Math.random() * 0.05));
+    this.burst(p, 2200, 3, 0.18 * vol, 0.03, 'bandpass', 0.2);
+  }
+  /** The Unknown: a whisper right next to your ear. */
+  whisper(pos: THREE.Vector3) {
+    if (!this.ctx) return; const p = this.panner(pos, 1, 1.6);
+    for (let i = 0; i < 9; i++) this.burst(p, 2500 + Math.random() * 3500, 5, 0.09, 0.12, 'bandpass', i * 0.11 + Math.random() * 0.04);
+  }
+  /** A deep sub-bass swell under everything when the Unknown is close. */
+  drone(level: number) {
+    if (!this.ctx) return;
+    if (!this.droneO) {
+      const o = this.ctx.createOscillator(), o2 = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sine'; o.frequency.value = 38; o2.type = 'sawtooth'; o2.frequency.value = 38.7;
+      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 120;
+      g.gain.value = 0; o.connect(g); o2.connect(f).connect(g); g.connect(this.sfx); o.start(); o2.start();
+      this.droneO = o; this.droneG = g;
+    }
+    this.droneG!.gain.setTargetAtTime(level * 0.35, this.ctx.currentTime, 0.3);
+  }
+  private droneO: OscillatorNode | null = null; private droneG: GainNode | null = null;
   crack(pos: THREE.Vector3) { // bones snapping
     if (!this.ctx) return; const p = this.panner(pos, 2, 1.2);
     for (let i = 0; i < 3 + ((Math.random() * 3) | 0); i++) this.burst(p, 1800 + Math.random() * 2500, 3, 0.45, 0.025, 'bandpass', i * (0.03 + Math.random() * 0.05));

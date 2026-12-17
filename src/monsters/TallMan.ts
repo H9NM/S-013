@@ -8,6 +8,7 @@ import type { Audio } from '../systems/Audio';
 import type { DiffParams, NoiseEvent, PlayerView } from '../core/Types';
 import { WORLD_W, WORLD_D } from '../world/MapData';
 import { NAV_W, NAV_RES } from '../world/World';
+import type { Monster } from './Monster';
 
 export type MState = 'idle' | 'patrol' | 'watch' | 'suspicious' | 'investigate' | 'search' | 'hunt' | 'chase' | 'attack' | 'lost' | 'return' | 'checkHide';
 
@@ -27,11 +28,14 @@ const ZX = 8, ZW = Math.ceil(WORLD_W / ZX), ZH = Math.ceil(WORLD_D / ZX);
  * THE TALL MAN — slow showroom stalker. Watches from a distance, investigates sounds,
  * remembers hiding places it has seen used, and becomes more aggressive each hour.
  */
-export class TallMan {
+export class TallMan implements Monster {
   model: StopMotionModel;
   /** Movement speed relative to the Tall Man. */
   speedScale = 1;
-  kind: 'tall' | 'crawler' = 'tall';
+  kind: 'tall' | 'crawler' | 'employee' = 'tall';
+  /** Own patrol route (the Night Employee walks the staff areas). */
+  patrolPts: THREE.Vector3[] | null = null;
+  dmgMul = 1; sightMul = 1;
   pos = new THREE.Vector3(); yaw = 0; speed = 0;
   state: MState = 'idle'; stateT = 0;
   awareness = 0;
@@ -53,9 +57,10 @@ export class TallMan {
   private attackHit = false;
   stats = { spotted: 0 };
 
-  constructor(public ctx: MonsterCtx, start: THREE.Vector3, model?: StopMotionModel, kind: 'tall' | 'crawler' = 'tall') {
+  constructor(public ctx: MonsterCtx, start: THREE.Vector3, model?: StopMotionModel, kind: 'tall' | 'crawler' | 'employee' = 'tall') {
     this.model = model ?? new TallManModel(); this.kind = kind;
     if (kind === 'crawler') this.speedScale = 1.12;
+    if (kind === 'employee') { this.speedScale = 0.95; this.sightMul = 1.25; this.dmgMul = 0.5; }
     this.pos.copy(start); this.lastPos.copy(start);
     this.model.root.position.copy(start);
     this.stateT = ctx.diff.grace; // dormant at the start of the night
@@ -69,7 +74,7 @@ export class TallMan {
 
   private canOpen = (d: Door) => {
     if (d.kind === 'normal') return true;
-    if (d.kind === 'key') return this.ctx.hour() >= this.ctx.diff.keyDoorsHour;
+    if (d.kind === 'key') return this.kind === 'employee' || this.ctx.hour() >= this.ctx.diff.keyDoorsHour;
     return false;
   };
 
@@ -86,7 +91,7 @@ export class TallMan {
       const facing = Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz;
       const inFov = dist < 2.2 || facing / Math.max(dist, 0.01) > Math.cos(1.1);
       const light = c.lightAt(p.pos.x, p.pos.z);
-      let range = d.sight * (0.55 + light * 0.6) * (1 + this.aggression * 0.25);
+      let range = this.sightMul * d.sight * (0.55 + light * 0.6) * (1 + this.aggression * 0.25);
       if (p.crouch) range *= 0.6; if (p.prone) range *= 0.4;
       // a flashlight is visible from far away, especially if pointed at it
       let beam = false;
@@ -208,7 +213,7 @@ export class TallMan {
   // ------------------------------------------------------------------ decisions
   private pickPatrol(): THREE.Vector3 {
     const c = this.ctx;
-    const pts = [...c.patrol, ...(c.hour() >= c.diff.keyDoorsHour ? c.staffPatrol : [])];
+    const pts = this.patrolPts ?? [...c.patrol, ...(c.hour() >= c.diff.keyDoorsHour ? c.staffPatrol : [])];
     let total = 0; const w = pts.map((p, i) => {
       if (this.recentPatrol.includes(i)) return 0;
       const v = 1 + this.heat[this.zone(p.x, p.z)] * (0.5 + this.aggression);
@@ -250,7 +255,14 @@ export class TallMan {
     // full recognition -> chase
     if (this.awareness >= 1 && this.seesPlayer && !['chase', 'attack', 'checkHide', 'lost'].includes(this.state)) {
       this.set('chase');
-      if (c.time() - this.screechT > 15) { c.audio.monsterScreech(this.headPos()); c.audio.sting(); this.screechT = c.time(); }
+      if (c.time() - this.screechT > 15) {
+        if (this.kind === 'employee') {
+          // it reports you: the whistle carries through the whole store and brings the others
+          c.audio.whistle(this.headPos()); c.audio.sting(); c.emitNoise(p.pos.x, p.pos.z, 60, 'whistle');
+        } else c.audio.monsterScreech(this.headPos());
+        if (this.kind !== 'employee') c.audio.sting();
+        this.screechT = c.time();
+      }
       this.stats.spotted++;
     }
 
@@ -313,7 +325,7 @@ export class TallMan {
           if (this.checkT > 0.9) {
             if (p.hidden === h && p.alive) {
               this.knownSpots.set(h.id, (this.knownSpots.get(h.id) ?? 0) + 2);
-              c.attackPlayer(d.damage, h); this.attackHit = true; jaw = 1;
+              c.attackPlayer(Math.round(d.damage * this.dmgMul), h); this.attackHit = true; jaw = 1;
               this.checkT = 0; this.checking = null; this.closeLater = h; this.set('lost', 2.5);
             } else if (this.checkT > 1.8) {
               this.checkT = 0; this.closeLater = h; this.checking = null;
@@ -343,7 +355,7 @@ export class TallMan {
         this.pos.x += Math.sin(this.yaw) * 1.2 * dt; this.pos.z += Math.cos(this.yaw) * 1.2 * dt; this.collide();
         if (this.stateT <= 0 && !this.attackHit) {
           this.attackHit = true;
-          if (distP < 2.2 && !p.hidden && p.alive && c.nav.los(this.pos.x, 2.5, this.pos.z, p.pos.x, p.eye.y, p.pos.z)) c.attackPlayer(d.damage, null);
+          if (distP < 2.2 && !p.hidden && p.alive && c.nav.los(this.pos.x, 2.5, this.pos.z, p.pos.x, p.eye.y, p.pos.z)) c.attackPlayer(Math.round(d.damage * this.dmgMul), null);
           this.set('lost', 2.2);
         }
         break;
@@ -384,9 +396,9 @@ export class TallMan {
     if (m.cracked) { m.cracked = false; if (Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z) < 22) c.audio.crack(this.headPos()); }
     // sounds: footsteps on each foot plant, breathing, clicks
     const ph = Math.floor(m.phase / Math.PI);
-    if (ph !== this.stepPhase) { this.stepPhase = ph; if (this.speed > 0.3) { if (this.kind === 'crawler') c.audio.crawlStep(this.pos.clone().setY(0.1), m.run > 0.5); else c.audio.monsterStep(this.pos.clone().setY(0.1), m.run > 0.5); } }
+    if (ph !== this.stepPhase) { this.stepPhase = ph; if (this.speed > 0.3) { if (this.kind === 'crawler') c.audio.crawlStep(this.pos.clone().setY(0.1), m.run > 0.5); else if (this.kind === 'employee') c.audio.employeeStep(this.pos.clone().setY(0.1), m.run > 0.5); else c.audio.monsterStep(this.pos.clone().setY(0.1), m.run > 0.5); } }
     this.breathT -= dt;
-    if (this.breathT <= 0) { c.audio.monsterBreath(this.headPos(), this.state === 'chase'); this.breathT = this.state === 'chase' ? 1.1 : 3 + Math.random() * 3; }
+    if (this.breathT <= 0 && this.kind !== 'employee') { c.audio.monsterBreath(this.headPos(), this.state === 'chase'); this.breathT = this.state === 'chase' ? 1.1 : 3 + Math.random() * 3; }
   }
   private patrolTarget: THREE.Vector3 | null = null;
   private checkT = 0; private rushHide = false;

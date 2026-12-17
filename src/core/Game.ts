@@ -16,6 +16,10 @@ import { SaveData, writeSave, clearSave } from '../systems/Save';
 import { Analog } from '../systems/Analog';
 import { TallManModel } from '../monsters/TallManModel';
 import { CrawlerModel } from '../monsters/CrawlerModel';
+import { EmployeeModel } from '../monsters/OtherModels';
+import { Customer } from '../monsters/Customer';
+import { Unknown } from '../monsters/Unknown';
+import type { Monster } from '../monsters/Monster';
 import type { MonsterCtx } from '../monsters/TallMan';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -29,7 +33,11 @@ export class Game {
   level!: Level; nav!: Nav; player!: Player; monster!: TallMan;
   /** Second creature: arrives at 3:00 AM. */
   crawler: TallMan | null = null; crawlerEnabled = true;
-  private killer: TallMan | null = null; private mctx!: (who: () => TallMan) => MonsterCtx;
+  /** The Customer (1 AM), the Night Employee (2 AM) and the Unknown (underground, all night). */
+  customer: Customer | null = null; employee: TallMan | null = null; unknown: Unknown | null = null;
+  /** Off in automated tests that only exercise the Tall Man. */
+  extraMonsters = true;
+  private killer: Monster | null = null; private mctx!: (who: () => Monster) => MonsterCtx;
   diff!: DiffParams; diffKey: Difficulty = 'normal';
   mode: Mode = 'menu';
   time = 0; private last = 0;
@@ -125,7 +133,7 @@ export class Game {
       emitNoise: (x, z, r, k) => this.emitNoise(x, z, r, k, false),
     });
     this.monster = new TallMan(this.mctx(() => this.monster), this.level.monsterStart);
-    this.crawler = null; this.killer = null;
+    this.crawler = null; this.killer = null; this.customer = null; this.employee = null; this.unknown = null;
     scene.add(this.monster.model.root);
     this.time = 0; this.noises.length = 0; this.fuseIn = false; this.power = false; this.seenNotes.clear();
     this.hourShown = 0; this.eventT = 25; this.powerFlickerDone = false; this.saveT = 15;
@@ -428,7 +436,7 @@ export class Game {
     const h = Math.floor(this.hour);
     if (h > this.hourShown && h < 6) {
       this.hourShown = h;
-      const msgs = ['', '1:00 AM — something is walking the showroom.', '2:00 AM — it is learning where you go.', '', '4:00 AM — it is getting impatient.', '5:00 AM — one more hour. It knows that too.'];
+      const msgs = ['', this.extraMonsters ? '' : '1:00 AM — something is walking the showroom.', this.extraMonsters ? '' : '2:00 AM — it is learning where you go.', '', '4:00 AM — it is getting impatient.', '5:00 AM — one more hour. It knows that too.'];
       if (msgs[h]) this.ui.toast(msgs[h], 5);
       if (h === 3 && !this.powerFlickerDone) { this.powerFlickerDone = true; for (const lp of L.lamps) lp.flicker = 2 + Math.random() * 2; this.audio.silence(4); }
       if (h === 5) this.audio.announcement();
@@ -480,10 +488,37 @@ export class Game {
     this.render(dt);
   }
 
-  get monsters(): TallMan[] { return this.crawler ? [this.monster, this.crawler] : [this.monster]; }
+  get monsters(): Monster[] {
+    const out: Monster[] = [this.monster];
+    for (const m of [this.crawler, this.employee, this.customer, this.unknown]) if (m && m.state !== 'gone') out.push(m);
+    return out;
+  }
+  /** New creatures through the night. */
+  private spawnExtras() {
+    const L = this.level, E = L.east, p = this.player;
+    if (!this.unknown) {
+      this.unknown = new Unknown(this.mctx(() => this.unknown!), E.underPatrol[3].clone(), E.underPatrol);
+      this.scene.add(this.unknown.model.root);
+    }
+    if (!this.customer && this.hour >= 1) {
+      const pts = L.patrol.filter((q) => q.distanceTo(p.pos) > 18);
+      const at = (pts.length ? pts : L.patrol)[(Math.random() * (pts.length || L.patrol.length)) | 0];
+      this.customer = new Customer(this.mctx(() => this.customer!), at.clone(), L.patrol);
+      this.scene.add(this.customer.model.root);
+      this.ui.toast('1:00 AM — one of the showroom mannequins is not where it was. Don\'t take your eyes off it.', 6);
+    }
+    if (!this.employee && this.hour >= 2) {
+      const route = [...L.staffPatrol, ...E.eastPatrol];
+      let far = route[0], fd = -1; for (const q of route) { const d = q.distanceTo(p.pos); if (d > fd) { fd = d; far = q; } }
+      this.employee = new TallMan(this.mctx(() => this.employee!), far.clone(), new EmployeeModel(), 'employee');
+      this.employee.patrolPts = route; this.employee.stateT = 3;
+      this.scene.add(this.employee.model.root);
+      this.ui.toast('2:00 AM — someone is still on shift. You can see their flashlight. If they see you, they will call the others.', 7);
+    }
+  }
   /** Nearest creature to the player (and its distance). */
   private nearest() {
-    let best = this.monster, bd = Infinity;
+    let best: Monster = this.monster, bd = Infinity;
     for (const m of this.monsters) { const d = Math.hypot(m.pos.x - this.player.pos.x, m.pos.z - this.player.pos.z); if (d < bd) { bd = d; best = m; } }
     return { m: best, d: bd };
   }
@@ -577,6 +612,11 @@ export class Game {
     this.monster.update(dt);
     if (!this.crawler && this.crawlerEnabled && this.hour >= 3) this.spawnCrawler();
     this.crawler?.update(dt);
+    if (this.extraMonsters) {
+      this.spawnExtras();
+      this.employee?.update(dt); this.customer?.update(dt); this.unknown?.update(dt);
+      this.audio.drone(this.unknown?.drone ?? 0);
+    }
     for (const d of this.level.doors) { d.update(dt); d.collider.enabled = !d.open && d.angle < 0.5; }
     this.updateItems(dt);
     this.updateEvents(dt);
@@ -611,7 +651,7 @@ export class Game {
   private tickDying(dt: number) {
     const first = this.dyingT === 0;
     this.dyingT += dt;
-    const m = this.killer ?? this.monster, mm = m.model, crawl = m.kind === 'crawler';
+    const m = this.killer ?? this.monster, mm = m.model, crawl = m.kind === 'crawler' || m.kind === 'customer';
     mm.attack = 1; mm.jawOpen = crawl ? 1.3 : 1.55; mm.targetHeadPitch = -0.2; mm.update(dt, 0);
     // no slow turn: the face is simply there, filling the screen
     mm.root.updateMatrixWorld(true);
