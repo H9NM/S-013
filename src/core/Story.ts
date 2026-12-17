@@ -84,13 +84,13 @@ export class Story {
     consider(E.stairsDown.clone().setY(0.6), 2.6, () => ({ label: 'Go down to the underground storage', ok: true, use: () => this.travel(E.arriveDown, 0) }));
     consider(E.stairsUp.clone().setY(1.0), 2.6, () => ({ label: 'Climb the stairs back up', ok: true, use: () => this.travel(E.arriveUp, Math.PI) }));
     // save points
-    for (const tc of E.timeClocks) consider(tc, 2.0, () => ({ label: 'Punch the time clock (save)', ok: true, use: () => { g.autosave(true); g.audio.click(); g.ui.toast('Shift time recorded — your night is saved here.', 3); } }));
+    for (const tc of E.timeClocks) consider(tc, 2.0, () => ({ label: g.net ? 'Time clock (no saving in co-op)' : 'Punch the time clock (save)', ok: !g.net, use: () => { if (g.net) return; g.autosave(true); g.audio.click(); g.ui.toast('Shift time recorded — your night is saved here.', 3); } }));
     // the safe
     consider(E.safe, 2.2, () => s.safeOpen ? null : { label: 'Open the safe (4-digit code)', ok: true, use: () => g.ui.keypad((code) => this.tryCode(code)) });
     // the generator
     consider(E.generator, 2.4, () => s.genOn ? null : s.fuelIn
       ? { label: 'Pull the starter cord (LOUD)', ok: true, use: () => this.startGenerator() }
-      : p.has('fuel') ? { label: 'Pour the diesel into the generator', ok: true, use: () => { p.remove('fuel'); s.fuelIn = true; g.audio.clatter(E.generator.clone()); g.ui.toast('The tank is full. Starting it will be loud.', 3); g.autosave(); } }
+      : p.has('fuel') ? { label: 'Pour the diesel into the generator', ok: true, use: () => { p.remove('fuel'); s.fuelIn = true; if (g.client) g.net!.send({ t: 'act', a: 'fuel' }); g.audio.clatter(E.generator.clone()); g.ui.toast('The tank is full. Starting it will be loud.', 3); g.autosave(); } }
         : { label: 'Generator — the tank is empty', ok: false, use: () => { g.audio.denied(); g.ui.toast('It needs diesel. There must be a can somewhere in the store.', 3); } });
     // the car
     consider(E.car.clone().setY(1.0).add(new THREE.Vector3(0, 0, 1.1)), 2.6, () => !p.has('carkeys')
@@ -117,17 +117,21 @@ export class Story {
     if (down) g.onEnterBasement();
   }
 
-  private tryCode(code: string) {
+  tryCode(code: string, from = '') {
     const g = this.g, E = this.east;
-    if (code !== this.s.code) { g.audio.denied(); g.emitNoise(E.safe.x, E.safe.z, 6, 'beep', true); g.ui.toast('Wrong code. The safe beeps loudly.', 2.5); return; }
+    if (g.client) { g.net!.send({ t: 'act', a: 'code', code }); return; }
+    const toWho = (text: string) => { if (from) g.net!.sendTo(from, { t: 'toast', text, sec: 3 }); else g.ui.toast(text, 3); };
+    if (code !== this.s.code) { g.audio.denied(); g.emitNoise(E.safe.x, E.safe.z, 6, 'beep', true); toWho('Wrong code. The safe beeps loudly.'); return; }
     this.s.safeOpen = true; g.audio.beepOk(); this.safeOpenT = 1;
-    if (!g.player.addItem('carkeys')) g.spawnItem('carkeys', E.safe.clone().add(new THREE.Vector3(-0.7, -0.55, 0)));
-    g.ui.toast('The safe swings open: the manager\'s car keys.', 4);
+    if (from) g.net!.sendTo(from, { t: 'grant', kind: 'carkeys' });
+    else if (!g.player.addItem('carkeys')) g.spawnItem('carkeys', E.safe.clone().add(new THREE.Vector3(-0.7, -0.55, 0)));
+    toWho('The safe swings open: the manager\'s car keys.');
     this.refreshObjective(); g.autosave();
   }
 
-  private startGenerator() {
+  startGenerator() {
     const g = this.g, E = this.east;
+    if (g.client) { g.net!.send({ t: 'act', a: 'gen' }); return; }
     g.audio.breaker(E.generator.clone());
     g.emitNoise(E.generator.x, E.generator.z, 55, 'alarm', true);
     this.powerGenerator(false);
@@ -144,8 +148,10 @@ export class Story {
     E.carMesh.traverse((o) => { if (o.name === 'headlight') ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = 1.5; });
   }
 
-  private playTape() {
-    const g = this.g, n = this.s.played; this.s.played++;
+  playTape() {
+    const g = this.g, n = this.s.played;
+    if (g.client) { g.ui.note(...TAPES[n]); g.net!.send({ t: 'act', a: 'play' }); return; }
+    this.s.played++;
     this.vcrT = 6; g.audio.click(); g.audio.staticBurst(0.8, 0.3); g.analog.kick(0.5);
     g.ui.note(...TAPES[n]);
     if (this.s.played >= 4) this.unlockSecret(false);
@@ -158,12 +164,27 @@ export class Story {
     if (!silent) { g.ui.toast('Far below you, a lock clicks open.', 5); this.refreshObjective(); }
   }
 
+  /** Anything chasing close by gets in the car with you. */
+  chasedAtCar() {
+    const E = this.east;
+    return this.g.monsters.some((m) => (m.state === 'chase' || m.state === 'attack' || m.state === 'stalk' || m.state === 'approach') && Math.hypot(m.pos.x - E.car.x, m.pos.z - E.car.z) < (m.state === 'chase' || m.state === 'attack' ? 16 : 6));
+  }
   private drive() {
     const g = this.g, E = this.east;
-    // anything chasing you close by gets in with you
-    const close = g.monsters.some((m) => (m.state === 'chase' || m.state === 'attack') && Math.hypot(m.pos.x - E.car.x, m.pos.z - E.car.z) < 16);
     g.audio.breaker(E.car.clone());
-    g.end(close ? 'bad' : 'drive');
+    g.end(this.chasedAtCar() ? 'bad' : 'drive');
+  }
+
+  /** Guest: puzzle state from the host. */
+  sync(st: StoryState) {
+    const s = this.s, E = this.east;
+    if (st.tapes !== s.tapes) s.tapes = st.tapes;
+    if (st.fuelIn) s.fuelIn = true;
+    if (st.safeOpen && !s.safeOpen) { s.safeOpen = true; this.safeOpenT = 1; this.g.audio.beepOk(); }
+    if (st.genOn && !s.genOn) { this.g.audio.breaker(E.generator.clone()); this.powerGenerator(false); this.g.ui.toast('Someone started the generator. The parking lights stutter on.', 4); }
+    if (st.played > s.played) { s.played = st.played; this.vcrT = 6; }
+    if (st.secretOpen && !s.secretOpen) this.unlockSecret(false);
+    this.refreshObjective();
   }
 
   update(dt: number) {

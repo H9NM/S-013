@@ -21,11 +21,25 @@ export class Audio {
     this.muffle = ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
     this.muffle.connect(this.master); this.master.connect(ctx.destination);
     this.sfx = ctx.createGain(); this.sfx.gain.value = this.sfxVolume; this.sfx.connect(this.muffle);
+    // big hollow store: a generated room impulse (long, dark tail) on a send from the effects bus
+    this.verb = ctx.createConvolver(); this.verb.buffer = this.impulse(2.6, 2.2);
+    const vf = ctx.createBiquadFilter(); vf.type = 'lowpass'; vf.frequency.value = 3200;
+    this.verbSend = ctx.createGain(); this.verbSend.gain.value = 0.22;
+    this.sfx.connect(this.verbSend).connect(this.verb).connect(vf).connect(this.muffle);
     this.amb = ctx.createGain(); this.amb.gain.value = this.ambVolume; this.amb.connect(this.muffle);
     const len = ctx.sampleRate * 2; this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.startAmbience();
   }
+
+  private verb!: ConvolverNode; private verbSend!: GainNode;
+  private impulse(sec: number, decay: number) {
+    const ctx = this.ctx!, n = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay) * (i < ctx.sampleRate * 0.012 ? 0.2 : 1); }
+    return b;
+  }
+  /** More echo in the concrete basement and big halls, less in small rooms. */
+  setRoom(wet: number) { if (this.verbSend) this.verbSend.gain.setTargetAtTime(wet, this.ctx!.currentTime, 0.5); }
 
   setVolumes(master: number, sfx: number, amb: number) {
     this.volume = master; this.sfxVolume = sfx; this.ambVolume = amb;

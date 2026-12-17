@@ -65,7 +65,7 @@ export class UI {
     this.bindTouch();
   }
 
-  toMenu() { $('menu').hidden = false; $('diff-pick').hidden = true; $('main-nav').hidden = false; this.showHud(false); this.refreshContinue(); }
+  toMenu() { $('menu').hidden = false; $('diff-pick').hidden = true; $('coop').hidden = true; $('main-nav').hidden = false; this.showHud(false); this.refreshContinue(); }
   refreshContinue() {
     const s = readSave(); $('b-continue').hidden = !s;
     if (s) $('cont-info').textContent = `${fmtClock(Math.min(359, Math.floor((s.time / DIFFS[s.diff].hourSeconds) * 60)))} · ${DIFFS[s.diff].label}`;
@@ -140,7 +140,7 @@ export class UI {
     if (this.toastT > 0) { this.toastT -= 1 / 60; if (this.toastT <= 0) $('toast').style.opacity = '0'; }
     // effects
     $('fx-fear').style.opacity = String(0.45 + fear * 0.5);
-    $('fx-hurt').style.opacity = String(Math.max(p.hurtFlash, p.health < 50 && p.health > 0 ? 0.25 + Math.sin(g.time * 3) * 0.1 : 0));
+    $('fx-hurt').style.opacity = g.spectating ? '0' : String(Math.max(p.hurtFlash, p.health < 50 && p.health > 0 ? 0.25 + Math.sin(g.time * 3) * 0.1 : 0));
     $('fx-hide').className = 'fx' + (p.hidden && p.hideT > 0.6 ? ' ' + p.hidden.kind : '');
     document.querySelector('#tbtns [data-a=flashlight]')?.classList.toggle('on', p.flashlightOn);
   }

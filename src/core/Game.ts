@@ -20,6 +20,8 @@ import { EmployeeModel } from '../monsters/OtherModels';
 import { Customer } from '../monsters/Customer';
 import { Unknown } from '../monsters/Unknown';
 import type { Monster } from '../monsters/Monster';
+import type { Net, Msg } from '../net/Net';
+import { Coop } from '../net/Coop';
 import type { MonsterCtx } from '../monsters/TallMan';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -58,6 +60,13 @@ export class Game {
   private shake = 0; private fovKick = 0; private ghostAt = new THREE.Vector3();
   /** Automated tests step the simulation themselves. */
   manual = false;
+  /** Co-op session (null in single player). */
+  net: Net | null = null; coop: Coop | null = null;
+  pv!: PlayerView;
+  /** Dead in co-op: watching another player. */
+  spectating = false;
+  private targetOf = new WeakMap<object, { id: string; view: PlayerView }>();
+  get client() { return !!this.coop && !this.coop.host; }
 
   constructor(private canvas: HTMLCanvasElement, public ui: UI, public settings: Settings) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: settings.quality >= 1, powerPreference: 'high-performance' });
@@ -97,7 +106,7 @@ export class Game {
 
   // ------------------------------------------------------------------ setup
   /** Builds a fresh store, player and monster. */
-  private build(diff: Difficulty) {
+  private build(diff: Difficulty, seed = (Math.random() * 2 ** 31) | 0) {
     this.diffKey = diff; this.diff = DIFFS[diff];
     if (this.scene) this.dispose();
     const scene = (this.scene = new THREE.Scene());
@@ -108,8 +117,13 @@ export class Game {
     if (!this.envMap) { const pm = new THREE.PMREMGenerator(this.renderer); this.envMap = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
     scene.environment = this.envMap; scene.environmentIntensity = 0.09;
     scene.add(this.cam);
-    const mats = makeMaterials(this.settings.quality);
-    this.level = buildLevel(scene, mats, this.settings.quality);
+    // the store is built from a seed, so every co-op player gets exactly the same one
+    const rnd = Math.random; Math.random = mulberry32(seed);
+    try {
+      const mats = makeMaterials(this.settings.quality);
+      this.level = buildLevel(scene, mats, this.settings.quality);
+    } finally { Math.random = rnd; }
+    this.seed = seed;
     this.builtQuality = this.settings.quality;
     this.nav = new Nav(this.level.world, this.level.doors);
     this.player = new Player(this.cam, this.level.world, this.audio, this.diff, (x, z, r, k) => this.emitNoise(x, z, r, k, true), this.settings.quality >= 1);
@@ -123,13 +137,17 @@ export class Game {
       get flashlightOn() { return game.player.flashlightOn; }, get hidden() { return game.player.hidden; }, get hiddenAt() { return game.player.hiddenAt; },
       get alive() { return game.player.alive; }, get forward() { return game.player.forward; },
     };
-    const game = this;
+    const game = this; this.pv = pv;
     this.mctx = (who) => ({
       nav: this.nav, world: this.level.world, hides: this.level.hides, audio: this.audio, diff: this.diff,
-      player: pv, noises: this.noises, time: () => this.time, hour: () => this.hour,
+      get player() { return game.targetFor(who()).view; }, noises: this.noises, time: () => this.time, hour: () => this.hour,
       patrol: this.level.patrol, staffPatrol: this.level.staffPatrol,
       lightAt: (x, z) => this.lightAt(x, z),
-      attackPlayer: (dmg, from) => { this.killer = who(); this.onAttacked(dmg, from); },
+      attackPlayer: (dmg, from) => {
+        const t = this.targetFor(who());
+        if (this.coop && t.id !== this.net!.myId) { this.coop.hit(t.id, dmg, from ? this.level.hides.indexOf(from) : -1, this.allMonsters().indexOf(who())); return; }
+        this.killer = who(); this.onAttacked(dmg, from);
+      },
       emitNoise: (x, z, r, k) => this.emitNoise(x, z, r, k, false),
     });
     this.monster = new TallMan(this.mctx(() => this.monster), this.level.monsterStart);
@@ -142,7 +160,8 @@ export class Game {
   }
 
   /** Start a new night, or resume one from an autosave. */
-  start(diff: Difficulty, save?: SaveData) {
+  start(diff: Difficulty, save?: SaveData, coop = false) {
+    if (!coop) this.leaveNet();
     this.audio.init();
     this.build(save ? save.diff : diff);
     if (save) this.restore(save); else { this.spawnItems(); this.story.setup(); }
@@ -154,7 +173,7 @@ export class Game {
     } else {
       this.ui.objective('Survive until 6:00 AM — or find a way out of S-013.');
       this.ui.toast('12:00 AM — the store is closed. You are not alone.', 5);
-      this.autosave();
+      if (!coop) this.autosave();
     }
     this.input.enabled = true; this.input.clear();
     this.input.requestLock();
@@ -193,6 +212,7 @@ export class Game {
   // ------------------------------------------------------------------ save / load
   private saveT = 15;
   autosave(force = false) {
+    if (this.net) return;
     if ((this.mode !== 'playing' && !force) || !this.player.alive) return;
     const p = this.player, m = this.monster;
     writeSave({
@@ -265,6 +285,7 @@ export class Game {
   get hour() { return this.time / this.diff.hourSeconds; }
 
   emitNoise(x: number, z: number, radius: number, kind: string, fromPlayer: boolean) {
+    if (this.client) { if (fromPlayer) this.net!.send({ t: 'noise', x, z, r: radius, k: kind }); return; }
     this.noises.push({ x, z, radius, kind, t: this.time + Math.random() * 1e-4, fromPlayer });
   }
 
@@ -279,16 +300,20 @@ export class Game {
 
   pause() {
     if (this.mode !== 'playing') return;
+    if (this.net) { this.input.releaseLock(); this.input.enabled = false; this.ui.showPause(true); this.netPaused = true; return; }
     if (this.monster.state !== 'chase' && this.monster.state !== 'attack') this.autosave();
     this.mode = 'paused'; this.input.releaseLock(); this.input.enabled = false; this.ui.showPause(true);
     this.audio.ctx?.suspend();
   }
+  private netPaused = false;
   resume() {
+    if (this.netPaused) { this.netPaused = false; this.ui.showPause(false); this.input.enabled = true; this.input.clear(); this.input.requestLock(); return; }
     if (this.mode !== 'paused') return;
     this.ui.showPause(false); this.mode = 'playing'; this.input.enabled = true; this.input.clear();
     this.audio.ctx?.resume(); this.input.requestLock();
   }
   quitToMenu() {
+    this.netPaused = false; this.leaveNet();
     this.input.enabled = false; this.input.releaseLock(); this.ui.showHud(false);
     this.showMenuScene();
   }
@@ -331,10 +356,10 @@ export class Game {
     this.level.notes.forEach((n, i) => consider(new THREE.Vector3(n.x, n.y, n.z), 2.0, () => ({ label: `Read: ${n.title}`, ok: true, use: () => { this.seenNotes.add(i); this.ui.note(n.title, n.text); } })));
     const L = this.level;
     consider(L.fuseBox, 2.2, () => this.fuseIn ? null : p.has('fuse')
-      ? { label: 'Insert the spare fuse', ok: true, use: () => { p.remove('fuse'); this.fuseIn = true; (L.fuseSlot.material as THREE.MeshStandardMaterial).emissive.setHex(0xffaa00); this.audio.click(); this.story.refreshObjective(); } }
+      ? { label: 'Insert the spare fuse', ok: true, use: () => { p.remove('fuse'); this.insertFuse(false); } }
       : { label: 'Fuse panel — one fuse is missing', ok: false, use: () => this.audio.denied() });
     consider(L.breaker.position, 2.2, () => this.power ? null : this.fuseIn
-      ? { label: 'Throw the main breaker (LOUD)', ok: true, use: () => this.throwBreaker() }
+      ? { label: 'Throw the main breaker (LOUD)', ok: true, use: () => this.client ? this.net!.send({ t: 'act', a: 'breaker' }) : this.throwBreaker() }
       : { label: 'Main breaker — it needs a working fuse first', ok: false, use: () => this.audio.denied() });
     this.story.focus(consider);
     consider(L.exitDoor, 2.4, () => this.power
@@ -343,11 +368,19 @@ export class Game {
     return best;
   }
 
+  /** Fuse into the panel (host side; a guest asks the host). */
+  insertFuse(remote: boolean) {
+    if (this.client) { this.net!.send({ t: 'act', a: 'fuse' }); }
+    if (this.fuseIn) return;
+    this.fuseIn = true; (this.level.fuseSlot.material as THREE.MeshStandardMaterial).emissive.setHex(0xffaa00);
+    if (!remote) this.audio.click();
+    this.story.refreshObjective();
+  }
   private doorFocus(d: Door): Focus {
     const p = this.player;
     if (d.kind === 'key' && d.locked && !d.open) {
       return p.has('keycard')
-        ? { label: 'Swipe the staff keycard', ok: true, use: () => { d.locked = false; (d.light!.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55); this.audio.beepOk(); this.toggleDoor(d); } }
+        ? { label: 'Swipe the staff keycard', ok: true, use: () => { d.locked = false; if (this.client) this.net!.send({ t: 'act', a: 'unlock', i: this.level.doors.indexOf(d) }); (d.light!.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55); this.audio.beepOk(); this.toggleDoor(d); } }
         : { label: 'STAFF ONLY — keycard required', ok: false, use: () => this.audio.denied() };
     }
     return { label: d.open ? 'Close the door' : 'Open the door', ok: true, use: () => this.toggleDoor(d) };
@@ -356,11 +389,18 @@ export class Game {
   private toggleDoor(d: Door) {
     if (this.time - d.lastToggle < 0.4) return;
     d.open = !d.open; d.lastToggle = this.time;
+    if (this.client) { const i = this.level.doors.indexOf(d); this.coop!.touchedDoor(i); this.net!.send({ t: 'act', a: 'door', i, open: d.open }); }
     this.audio.doorSound(new THREE.Vector3(d.x, 1.2, d.z), d.open);
     this.emitNoise(d.x, d.z, this.player.crouch ? 5 : 8, 'door', true);
   }
 
   private pickup(it: WorldItem) {
+    if (this.client) {
+      // ask the host; it confirms (first come, first served)
+      if (it.kind !== 'tape' && !this.player.inv.includes(null)) return;
+      it.taken = true; this.scene.remove(it.mesh); this.net!.send({ t: 'act', a: 'take', id: it.id });
+      return;
+    }
     if (it.kind === 'tape') { it.taken = true; this.scene.remove(it.mesh); this.player.stats.items++; this.story.takeTape(); this.autosave(); return; }
     if (!this.player.addItem(it.kind)) return;
     it.taken = true; this.scene.remove(it.mesh); this.audio.pickup();
@@ -380,6 +420,10 @@ export class Game {
     const p = this.player, k = p.inv[p.selected];
     if (!k) { this.ui.toast('Select an item (1–4) to throw it as a distraction.', 2.5); return; }
     p.inv[p.selected] = null;
+    if (this.client) {
+      const pos = this.cam.position.clone().addScaledVector(p.forward, 0.4), vel = p.forward.clone().multiplyScalar(9).add(new THREE.Vector3(0, 2.5, 0));
+      this.net!.send({ t: 'act', a: 'throw', k, p: pos.toArray(), v: vel.toArray() }); return;
+    }
     const mesh = makeItemMesh(k); const pos = this.cam.position.clone().addScaledVector(p.forward, 0.4);
     mesh.position.copy(pos); this.scene.add(mesh);
     const vel = p.forward.clone().multiplyScalar(9).add(new THREE.Vector3(0, 2.5, 0));
@@ -442,7 +486,7 @@ export class Game {
       if (h === 5) this.audio.announcement();
     }
     // scripted-random scares, rarer early, more frequent later
-    this.eventT -= dt;
+    if (!this.client) this.eventT -= dt;
     if (this.eventT <= 0) {
       this.eventT = 28 + Math.random() * 30 - this.hour * 3;
       const far = (min: number) => { for (let i = 0; i < 20; i++) { const q = L.patrol[(Math.random() * L.patrol.length) | 0]; if (q.distanceTo(p.pos) > min) return q; } return L.patrol[0]; };
@@ -488,7 +532,22 @@ export class Game {
     this.render(dt);
   }
 
+  /** Which player a creature is after: keeps its current one unless someone else is much closer. */
+  targetFor(m: Monster): { id: string; view: PlayerView } {
+    if (!this.coop) return { id: '', view: this.pv };
+    const ts = this.coop.targets().filter((t) => t.view.alive);
+    if (!ts.length) return { id: this.net!.myId, view: this.pv };
+    const d = (t: { view: PlayerView }) => Math.hypot(t.view.pos.x - m.pos.x, t.view.pos.z - m.pos.z);
+    let cur = this.targetOf.get(m);
+    if (cur && !ts.some((t) => t.id === cur!.id)) cur = undefined;
+    let best = ts[0]; for (const t of ts) if (d(t) < d(best)) best = t;
+    if (!cur || (d(best) < d(cur) * 0.5 && m.state !== 'chase' && m.state !== 'attack' && m.state !== 'checkHide')) { cur = best; this.targetOf.set(m, cur); }
+    return cur;
+  }
+  /** Fixed slots (host): Tall Man, Crawler, Employee, Customer, Unknown. */
+  allMonsters(): (Monster | null)[] { return [this.monster, this.crawler, this.employee, this.customer, this.unknown]; }
   get monsters(): Monster[] {
+    if (this.client) return this.coop!.puppets.filter((x) => x && x.state !== 'gone') as Monster[];
     const out: Monster[] = [this.monster];
     for (const m of [this.crawler, this.employee, this.customer, this.unknown]) if (m && m.state !== 'gone') out.push(m);
     return out;
@@ -602,13 +661,28 @@ export class Game {
     const p = this.player, inp = this.input;
     this.time += dt;
     // input actions
-    if (inp.wasPressed('flashlight')) { const msg = p.toggleFlashlight(); if (msg) this.ui.toast(msg, 2.5); }
-    if (inp.wasPressed('inventory')) this.ui.toggleInventory();
-    for (let i = 0; i < 4; i++) if (inp.codePressed('Digit' + (i + 1))) this.useSlot(i);
-    if (inp.wasPressed('throw')) this.throwItem();
-    if (inp.wasPressed('interact') && this.focus) this.focus.use();
+    if (this.spectating) {
+      if (inp.wasPressed('interact') || inp.wasPressed('flashlight')) this.spectateNext();
+      this.followSpectated();
+    } else {
+      if (inp.wasPressed('flashlight')) { const msg = p.toggleFlashlight(); if (msg) this.ui.toast(msg, 2.5); }
+      if (inp.wasPressed('inventory')) this.ui.toggleInventory();
+      for (let i = 0; i < 4; i++) if (inp.codePressed('Digit' + (i + 1))) this.useSlot(i);
+      if (inp.wasPressed('throw')) this.throwItem();
+      if (inp.wasPressed('interact') && this.focus) this.focus.use();
+      p.update(dt, inp, this.time);
+    }
+    this.coop?.update(dt);
+    if (!this.client) this.simulateMonsters(dt);
+    for (const d of this.level.doors) { d.update(dt); d.collider.enabled = !d.open && d.angle < 0.5; }
+    this.updateItems(dt);
+    this.updateEvents(dt);
+    this.story.update(dt);
+    this.afterTick(dt);
+    inp.endFrame();
+  }
 
-    p.update(dt, inp, this.time);
+  private simulateMonsters(dt: number) {
     this.monster.update(dt);
     if (!this.crawler && this.crawlerEnabled && this.hour >= 3) this.spawnCrawler();
     this.crawler?.update(dt);
@@ -617,10 +691,10 @@ export class Game {
       this.employee?.update(dt); this.customer?.update(dt); this.unknown?.update(dt);
       this.audio.drone(this.unknown?.drone ?? 0);
     }
-    for (const d of this.level.doors) { d.update(dt); d.collider.enabled = !d.open && d.angle < 0.5; }
-    this.updateItems(dt);
-    this.updateEvents(dt);
-    this.story.update(dt);
+  }
+
+  private afterTick(dt: number) {
+    const p = this.player, inp = this.input;
     while (this.noises.length && this.noises[0].t < this.time - 3) this.noises.shift();
     this.focus = this.computeFocus();
     this.audio.updateListener(this.cam);
@@ -635,11 +709,14 @@ export class Game {
     // the tape picks up interference when it is near — the closer, the worse the signal
     this.analog.interference = Math.max(0, 1 - md / 11) * 0.38 + (chased ? 0.08 : 0);
     this.updateScares(dt, md);
+    const ar = this.area;
+    this.audio.setRoom(this.story.inBasement ? 0.42 : /Warehouse|Restaurant|Parking/.test(ar) ? 0.3 : /office|corridor|room|Kitchen/i.test(ar) ? 0.12 : 0.22);
+    if (this.client) { const u = this.monsters.find((x) => x.kind === 'unknown'); this.audio.drone(u && this.story.inBasement ? Math.max(0, 1 - Math.hypot(u.pos.x - p.pos.x, u.pos.z - p.pos.z) / 14) : 0); }
     this.saveT -= dt;
     if (this.saveT <= 0 && !p.hidden && !chased && m.state !== 'checkHide' && md > 12) { this.saveT = 20; this.autosave(); }
     this.ui.updateHud(this, fear);
-    if (this.hour >= 6 && p.alive) this.end('survive');
-    inp.endFrame();
+    if (this.hour >= 6 && !this.client && (p.alive || this.coop?.anyAlive())) this.end('survive');
+    void inp;
   }
 
   useSlot(i: number) {
@@ -667,17 +744,23 @@ export class Game {
     this.player.light.intensity = 2.2; // light the face, don't blow it out
     if (this.dyingT > 0.85 && this.dyingT - dt <= 0.85) { this.analog.kick(0.6, 0.8); this.fovKick = -26; this.audio.scareHit(0.9); }
     this.ui.updateHud(this, 1);
-    if (this.dyingT > 1.35) { (document.getElementById('fx-black') as HTMLElement).style.transition = 'none'; this.end('dead'); }
+    if (this.dyingT > 1.35) { (document.getElementById('fx-black') as HTMLElement).style.transition = 'none'; this.finishDeath(); }
   }
 
   /** First trip downstairs. */
   onEnterBasement() { this.audio.silence(3); }
 
-  end(kind: EndKind) {
+  end(kind: EndKind, fromNet = false) {
     if (this.mode === 'over') return;
+    if (this.coop && !fromNet) {
+      // guests ask the host; the host ends the night for everyone
+      if (this.client) { if (kind !== 'dead') this.net!.send({ t: 'act', a: 'end', kind }); return; }
+      this.coop.endAll(kind);
+    }
     this.mode = 'over'; this.input.enabled = false; this.input.releaseLock(); this.player.flashlightOn = false;
+    this.spectating = false;
     // a finished night (or a hardcore death) ends the save; an ordinary death keeps the last checkpoint
-    if (kind !== 'dead' || this.diffKey === 'hardcore') clearSave();
+    if (!this.net && (kind !== 'dead' || this.diffKey === 'hardcore')) clearSave();
     const mins = Math.floor(this.hour * 60);
     const clock = fmtClock(mins);
     this.ui.ending(kind, {
@@ -688,10 +771,151 @@ export class Game {
   }
 
   get area() { return areaAt(this.player.pos.x, this.player.pos.z); }
+
+  // ------------------------------------------------------------------ co-op
+  seed = 0;
+  /** Host: everyone is in the lobby, start the night. */
+  startHost(net: Net, diff: Difficulty) {
+    net.open = false;
+    this.start(diff, undefined, true);
+    this.net = net;
+    this.coop = new Coop(this, net); this.coop.setupHost();
+    net.broadcast({ t: 'start', diff, seed: this.seed, story: this.story.s, items: this.itemList(), players: net.players });
+    this.ui.toast(`Co-op night with ${net.players.map((p) => p.name).join(', ')}.`, 5);
+  }
+  /** Guest: build the same store from the host's seed and state. */
+  startClient(net: Net, m: Msg) {
+    this.net = net;
+    this.audio.init();
+    this.build(m.diff, m.seed);
+    this.coop = new Coop(this, net);
+    this.story.restore(m.story);
+    this.syncItems(m.items);
+    this.monster.model.root.visible = false;
+    const idx = Math.max(0, net.players.findIndex((p) => p.id === net.myId));
+    const st = this.level.playerStart; this.player.spawn(new THREE.Vector3(st.x + idx * 0.8, 0, st.z), Math.PI);
+    this.coop.setupClient();
+    this.mode = 'playing'; this.ui.showHud(true);
+    this.story.refreshObjective();
+    this.ui.toast(`Co-op night hosted by ${net.nameOf(net.players[0]?.id)}.`, 5);
+    this.input.enabled = true; this.input.clear(); this.input.requestLock();
+  }
+  /** The connection is gone: back to the menu. */
+  netLeft(_why: string) {
+    if (!this.net) return;
+    this.leaveNet();
+    this.input.enabled = false; this.input.releaseLock(); this.ui.showHud(false); this.ui.showPause(false);
+    document.getElementById('ending')!.hidden = true;
+    this.showMenuScene(); this.ui.toMenu();
+  }
+  leaveNet() {
+    this.coop?.dispose(); this.coop = null;
+    this.net?.close(); this.net = null; this.spectating = false;
+  }
+
+  /** Host: apply something a guest did. */
+  remoteAct(from: string, m: Msg) {
+    const L = this.level, net = this.net!;
+    switch (m.a) {
+      case 'door': { const d = L.doors[m.i]; if (!d || d.open === m.open) return; d.open = m.open; d.lastToggle = this.time; this.audio.doorSound(new THREE.Vector3(d.x, 1.2, d.z), d.open); this.emitNoise(d.x, d.z, 8, 'door', true); break; }
+      case 'unlock': { const d = L.doors[m.i]; if (!d) return; d.locked = false; if (d.light) (d.light.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55); break; }
+      case 'take': {
+        const it = this.items.find((x) => x.id === m.id && !x.taken); if (!it) return;
+        it.taken = true; this.scene.remove(it.mesh);
+        if (it.kind === 'tape') { this.story.s.tapes++; this.story.refreshObjective(); }
+        net.sendTo(from, { t: 'grant', kind: it.kind, tapes: this.story.s.tapes });
+        break;
+      }
+      case 'throw': {
+        const mesh = makeItemMesh(m.k); const pos = new THREE.Vector3(...(m.p as [number, number, number])); mesh.position.copy(pos); this.scene.add(mesh);
+        this.items.push({ id: this.itemId++, kind: m.k, mesh, pos, vel: new THREE.Vector3(...(m.v as [number, number, number])), taken: false });
+        break;
+      }
+      case 'fuse': this.insertFuse(true); break;
+      case 'breaker': if (this.fuseIn && !this.power) this.throwBreaker(); break;
+      case 'fuel': this.story.s.fuelIn = true; break;
+      case 'gen': if (this.story.s.fuelIn && !this.story.s.genOn) this.story.startGenerator(); break;
+      case 'code': this.story.tryCode(m.code, from); break;
+      case 'play': this.story.playTape(); break;
+      case 'end': {
+        let kind = m.kind as EndKind;
+        if (kind === 'drive' && this.story.chasedAtCar()) kind = 'bad';
+        if (kind === 'escape' && !this.power) return;
+        this.end(kind);
+        break;
+      }
+    }
+  }
+  /** Host: item list for guests. */
+  itemList() { return this.items.filter((i) => !i.taken).map((i) => [i.id, i.kind, +i.pos.x.toFixed(2), +i.pos.y.toFixed(2), +i.pos.z.toFixed(2)]); }
+  /** Guest: make the items match the host's list. */
+  syncItems(list: [number, ItemKind, number, number, number][]) {
+    const ids = new Set(list.map((l) => l[0]));
+    for (const it of this.items) if (!ids.has(it.id) && !it.taken) { it.taken = true; this.scene.remove(it.mesh); }
+    this.items = this.items.filter((i) => !i.taken);
+    for (const [id, k, x, y, z] of list) {
+      const it = this.items.find((i) => i.id === id);
+      if (it) { it.pos.set(x, y, z); it.mesh.position.copy(it.pos); continue; }
+      const mesh = makeItemMesh(k); const pos = new THREE.Vector3(x, y, z); mesh.position.copy(pos); this.scene.add(mesh);
+      this.items.push({ id, kind: k, mesh, pos, taken: false });
+    }
+  }
+  /** Guest: the host says the item is ours. */
+  granted(kind: ItemKind) {
+    const p = this.player;
+    if (kind === 'tape') { this.audio.pickup(); this.ui.toast('VHS tape — play it on the VCR in the security office.', 4); return; }
+    p.stats.items--; // addItem counts it
+    if (!p.addItem(kind)) { this.ui.toast('Your hands are full — it fell back on the floor.', 3); this.net!.send({ t: 'act', a: 'throw', k: kind, p: [p.pos.x, 0.3, p.pos.z], v: [0, 0, 0] }); return; }
+    p.stats.items++;
+    this.audio.pickup(); this.ui.toast(`${ITEM_NAMES[kind]}.`, 2.5);
+    this.story.refreshObjective();
+  }
+  /** Guest: a creature hit this player. */
+  remoteHit(dmg: number, hideId: number, by: number) {
+    if (!this.player.alive || this.spectating) return;
+    this.killer = this.coop!.puppets[by] ?? this.killer;
+    this.onAttacked(dmg, hideId >= 0 ? this.level.hides[hideId] ?? null : null);
+  }
+  /** Guest: fuse / power state from the host. */
+  syncFlags(fuse: boolean, power: boolean) {
+    const L = this.level;
+    if (fuse && !this.fuseIn) { this.fuseIn = true; (L.fuseSlot.material as THREE.MeshStandardMaterial).emissive.setHex(0xffaa00); this.story.refreshObjective(); }
+    if (power && !this.power) this.throwBreaker();
+  }
+  remoteSfx(_m: Msg) { /* reserved */ }
+
+  /** After the death scene in co-op: watch the others (or the night ends if nobody is left). */
+  private finishDeath() {
+    if (!this.coop) { this.end('dead'); return; }
+    if (this.client) this.net!.send({ t: 'dead' });
+    const others = this.coop.host ? [...this.coop.remotes.values()].some((r) => r.alive) : [...this.coop.poses.entries()].some(([id, v]) => v.al && id !== this.net!.myId);
+    if (!others) { if (this.coop.host) this.end('dead'); else this.end('dead', true); return; }
+    this.mode = 'playing'; this.spectating = true; this.player.alive = false; this.player.flashlightOn = false;
+    (document.getElementById('fx-black') as HTMLElement).style.opacity = '0';
+    this.input.enabled = true;
+    this.spectateNext();
+  }
+  private spectateNext() {
+    const id = this.coop?.nextSpectate();
+    if (!id) return;
+    this.ui.toast(`You did not make it. Watching ${this.coop!.poses.get(id)?.name} — press E for the next player.`, 5);
+  }
+  private followSpectated() {
+    const v = this.coop?.poses.get(this.coop.spectating);
+    if (!v) return;
+    if (!v.al) { this.spectateNext(); return; }
+    const [x, y, z, yaw, pitch] = v.p;
+    this.cam.position.set(x + Math.sin(yaw) * 1.8, y + 2.2, z + Math.cos(yaw) * 1.8);
+    this.cam.rotation.set(Math.max(-0.6, pitch - 0.35), yaw, 0, 'YXZ');
+  }
 }
 
 /** Menu backdrop shot: looking west down the main showroom aisle. */
 const MENU = { cam: [41.2, 1.55, 31.2], yaw: Math.PI / 2 - 0.04, pitch: 0.03, monster: [32.6, 38.2], monsterYaw: Math.atan2(8.6, -7.0) };
+
+function mulberry32(a: number) {
+  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
 
 export function fmtClock(mins: number) {
   const h = Math.floor(mins / 60), mm = mins % 60;

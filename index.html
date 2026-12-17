@@ -75,6 +75,7 @@
     <nav id="main-nav">
       <button id="b-continue" class="mbtn primary" hidden><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg><span>Continue<small id="cont-info"></small></span></button>
       <button id="b-new" class="mbtn"><svg viewBox="0 0 24 24"><path d="M2 4h3l3 11h11l2-8H7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="19" r="1.7"/><circle cx="17" cy="19" r="1.7"/></svg><span>New game</span></button>
+      <button id="b-coop" class="mbtn"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3.2"/><circle cx="16.5" cy="9" r="2.6"/><path d="M2 20c0-3.6 2.7-6 6-6s6 2.4 6 6zm12.6 0c0-2-.6-3.7-1.8-4.9.9-.6 2-1 3.2-1 2.9 0 5 2.1 5 5.9z"/></svg><span>Co-op<small>2–6 players online</small></span></button>
       <button id="b-settings" class="mbtn"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zm8.6 5.1l1.9 1.5-2 3.4-2.3-.9a7.6 7.6 0 01-2.4 1.4L15.5 22h-4l-.3-2.5a7.6 7.6 0 01-2.4-1.4l-2.3.9-2-3.4 1.9-1.5a7.7 7.7 0 010-2.8L4.5 9.8l2-3.4 2.3.9a7.6 7.6 0 012.4-1.4L11.5 3.5h4l.3 2.4a7.6 7.6 0 012.4 1.4l2.3-.9 2 3.4-1.9 1.5a7.7 7.7 0 010 2.8z" fill-rule="evenodd"/></svg><span>Settings</span></button>
       <button id="b-how" class="mbtn"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 16h-2v-2h2zm2.1-7.7l-.9.9c-.7.7-1.2 1.3-1.2 2.8h-2v-.5c0-1.1.5-2.1 1.2-2.8l1.2-1.3A2 2 0 0012 6a2 2 0 00-2 2H8a4 4 0 118 0c0 .9-.4 1.7-.9 2.3z"/></svg><span>How to play</span></button>
       <button id="b-credits" class="mbtn"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5M9 12h8M9 15h8M9 18h5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>Credits</span></button>
@@ -91,7 +92,29 @@
       </div>
       <button class="back" data-back>Back</button>
     </div>
-    <p class="footer">Single player · Headphones strongly recommended</p>
+    <div id="coop" hidden>
+      <h2>Co-op night</h2>
+      <label class="mp-name">Your name <input id="mp-name" maxlength="16" autocomplete="off" spellcheck="false"></label>
+      <div id="mp-choose" class="mp-cols">
+        <div class="mp-col"><h3>Host</h3>
+          <select id="mp-diff"><option value="normal">Normal</option><option value="hard">Hard</option><option value="nightmare">Nightmare</option></select>
+          <button id="mp-host" class="primary">Host a night</button>
+          <p class="dim">You get a code to send to up to 5 friends.</p></div>
+        <div class="mp-col"><h3>Join</h3>
+          <input id="mp-code" placeholder="CODE" maxlength="5" autocomplete="off" spellcheck="false">
+          <button id="mp-join" class="primary">Join</button>
+          <p class="dim">Type the code your host gave you.</p></div>
+      </div>
+      <div id="mp-lobby" hidden>
+        <p class="mp-code">Code <b id="mp-codeshow"></b> <button id="mp-copy" class="small">Copy</button></p>
+        <ol id="mp-players"></ol>
+        <button id="mp-start" class="primary" hidden>Start the night</button>
+        <p id="mp-wait" class="dim" hidden>Connected. Waiting for the host to start the night…</p>
+      </div>
+      <p id="mp-status" class="dim"></p>
+      <button class="back" id="mp-back">Back</button>
+    </div>
+    <p class="footer">Single player or co-op · Headphones strongly recommended</p>
   </div>
 </div>
 
@@ -109,9 +132,11 @@
     <div class="cols">
       <div>
         <h3>Goal</h3>
-        <p>Stay alive until <b>6:00 AM</b>, <i>or</i> escape: find the staff keycard, get into the staff wing, put a spare fuse into the electrical room panel, throw the breaker and run for the emergency exit.</p>
-        <h3>The Tall Man</h3>
-        <p>He hunts by <b>sight and sound</b>. Running, doors, landing jumps and thrown objects make noise. A flashlight can be seen from very far away. He remembers where he has seen you hide.</p>
+        <p>Stay alive until <b>6:00 AM</b>, <i>or</i> get out. There is more than one way: the emergency exit needs a keycard, a fuse and the main breaker. The manager's car is in the underground parking, if you can open the office safe and get the generator running. Some say the security office VCR shows you a way <i>in</i>.</p>
+        <h3>What is in here with you</h3>
+        <p><b>The Tall Man</b> hunts by sight and sound and remembers where you hide. <b>The Customer</b> (1 AM) only moves when nobody is looking. <b>The Night Employee</b> (2 AM) carries a flashlight and whistles for the others. <b>The Crawler</b> (3 AM) stays low and fast. Something in the <b>underground storage</b> hates light.</p>
+        <h3>Saving &amp; co-op</h3>
+        <p>The night autosaves; punch a staff time clock to save on purpose. In <b>Co-op</b> one player hosts and up to 5 join with a code. The creatures go after whoever is closest; if you die you watch the others.</p>
       </div>
       <div>
         <h3>Keyboard &amp; mouse</h3>
@@ -171,7 +196,7 @@
   </div>
 </div>
 
-<div id="loading" class="screen" hidden><p>Unlocking the store…</p></div>
+<div id="loading" class="screen" hidden><p>Unlocking the store…</p><p id="tip" class="tip"></p></div>
 
 <script type="module" src="./src/main.ts"></script>
 </body>
