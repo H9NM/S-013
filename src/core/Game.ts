@@ -45,7 +45,7 @@ export class Game {
   time = 0; private last = 0;
   items: WorldItem[] = []; noises: NoiseEvent[] = [];
   focus: Focus | null = null;
-  fuseIn = false; power = false; seenNotes = new Set<number>();
+  fuseIn = false; power = false; sawExit = false; seenNotes = new Set<number>();
   private hourShown = 0; private eventT = 30; private dyingT = 0;
   private itemId = 0; private powerFlickerDone = false;
   private builtQuality = -1;
@@ -153,7 +153,7 @@ export class Game {
     this.monster = new TallMan(this.mctx(() => this.monster), this.level.monsterStart);
     this.crawler = null; this.killer = null; this.customer = null; this.employee = null; this.unknown = null;
     scene.add(this.monster.model.root);
-    this.time = 0; this.noises.length = 0; this.fuseIn = false; this.power = false; this.seenNotes.clear();
+    this.time = 0; this.noises.length = 0; this.fuseIn = false; this.power = false; this.sawExit = false; this.seenNotes.clear();
     this.hourShown = 0; this.eventT = 25; this.powerFlickerDone = false; this.saveT = 15;
     this.ghost = null; this.ghostT = 0; this.shake = 0; this.fovKick = 0;
     this.scaresLeft = diff === 'normal' ? 2 : 3; this.scareT = 150 + Math.random() * 170;
@@ -360,14 +360,14 @@ export class Game {
     const L = this.level;
     consider(L.fuseBox, 2.2, () => this.fuseIn ? null : p.has('fuse')
       ? { label: 'Insert the spare fuse', ok: true, use: () => { p.remove('fuse'); this.insertFuse(false); } }
-      : { label: 'Fuse panel — one fuse is missing', ok: false, use: () => this.audio.denied() });
+      : { label: 'Fuse panel — one fuse is missing', ok: false, use: () => { this.audio.denied(); this.ui.toast('One fuse is missing. A spare is lying somewhere in the store — it glows faintly.', 4); } });
     consider(L.breaker.position, 2.2, () => this.power ? null : this.fuseIn
       ? { label: 'Throw the main breaker (LOUD)', ok: true, use: () => this.client ? this.net!.send({ t: 'act', a: 'breaker' }) : this.throwBreaker() }
       : { label: 'Main breaker — it needs a working fuse first', ok: false, use: () => this.audio.denied() });
     this.story.focus(consider);
     consider(L.exitDoor, 2.4, () => this.power
       ? { label: 'Push through the emergency exit', ok: true, use: () => this.end('escape') }
-      : { label: 'Emergency exit — maglock has no power', ok: false, use: () => { this.audio.denied(); this.ui.toast('The exit is sealed. Something must power the maglock.', 3); } });
+      : { label: 'Emergency exit — no power (it has no key)', ok: false, use: () => { this.audio.denied(); this.sawExit = true; this.ui.toast('No key opens this door — a magnetic lock holds it shut until the power is back. 1) Find the spare fuse. 2) Put it in the fuse panel in the electrical room (STAFF ONLY door — needs the keycard). 3) Throw the main breaker.', 8); this.story.refreshObjective(); } });
     return best;
   }
 

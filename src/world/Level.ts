@@ -139,6 +139,7 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
   F.sign(ctx, 11, 3.3, 19.5, 0, 'BEDROOMS', 'Section 2');
   F.sign(ctx, 32, 3.3, 19.5, 0, 'LIVING ROOMS', 'Section 3');
   F.sign(ctx, 29, 3.3, 31, 0, 'KITCHENS', 'Section 4');
+  F.wallText(ctx, 59.6, 1.7, 45.94, Math.PI, ['EMERGENCY EXIT — NO KEY', 'opens when the east circuit has power', 'fuse panel + main breaker: electrical room'], 1.5, 0.5, '#f1f1e8', '#8b0f0f');
   F.sign(ctx, 8, 3.3, 37, 0, 'EXIT  /  TILLS', 'Main entrance — closed', '#c0392b');
   F.sign(ctx, 8, 3.3, 15, 0, 'WAREHOUSE', 'Aisles 1–6 · self serve');
   F.sign(ctx, 36, 3.3, 15, 0, 'WAREHOUSE', 'Aisles 7–12');

@@ -68,9 +68,10 @@ export class Story {
     if (g.power) return 'The exit has power. Get to the emergency exit — south wall of the loading corridor.';
     if (g.fuseIn) return 'Throw the main breaker. It will be loud.';
     if (!s.safeOpen && [0, 1].some((i) => g.seenNotes.has(this.noteBase + i))) return "The safe in the manager's office (east, past the restaurant) takes a 4-digit code. It is split across two notes.";
-    if (p.has('fuse')) return 'Insert the fuse in the electrical room panel (staff wing).';
-    if (p.has('keycard')) return 'Use the keycard on a STAFF ONLY door. Find the electrical room.';
-    return 'Survive until 6:00 AM — or find a way out. (A staff keycard is somewhere in the showroom; it glows faintly.)';
+    if (p.has('fuse')) return p.has('keycard') || g.level.doors.some((d) => d.kind === 'key' && !d.locked) ? 'Insert the fuse in the electrical room panel (behind a STAFF ONLY door), then throw the breaker.' : 'Now find the staff keycard (it glows faintly) — the fuse panel is behind a STAFF ONLY door.';
+    if (p.has('keycard')) return 'Use the keycard on a STAFF ONLY door. Find the electrical room — and a spare fuse for its panel (it glows faintly).';
+    if (g.sawExit) return 'The emergency exit has no key — it opens when the power is back. Find the staff keycard and a spare fuse (both glow faintly).';
+    return 'Survive until 6:00 AM — or escape: restore power to the emergency exit. Start with the staff keycard (somewhere in the showroom; it glows faintly).';
   }
   refreshObjective() { this.g.ui.objective(this.hint()); }
 

@@ -15,6 +15,7 @@ const TIPS = [
   'Downstairs, the dark is thicker. Keep the light on it.',
   'The safe code is split in two. Both halves are somewhere in the store.',
   'Starting the generator or throwing the breaker is very loud. Be ready to run.',
+  'The emergency exit has no key. Keycard → spare fuse in the electrical room panel → main breaker, and it opens.',
   'Punch a staff time clock to save your night.',
   'In co-op, the creatures go after whoever is closest.',
   'A stun gun has one shot. Save it for when something has you cornered.',
