@@ -124,6 +124,7 @@ export class Game {
       this.level = buildLevel(scene, mats, this.settings.quality);
     } finally { Math.random = rnd; }
     scene.add(this.fxLight); this.fxLight.intensity = 0; this.flashT = 0;
+    this.buildViewmodels();
     this.seed = seed;
     this.builtQuality = this.settings.quality;
     this.nav = new Nav(this.level.world, this.level.doors);
@@ -166,6 +167,7 @@ export class Game {
     this.audio.init();
     this.build(save ? save.diff : diff);
     if (save) this.restore(save); else { this.spawnItems(); this.story.setup(); }
+    this.prewarm();
     this.mode = 'playing';
     this.ui.showHud(true);
     if (save) {
@@ -231,7 +233,7 @@ export class Game {
     const p = this.player, m = this.monster, L = this.level;
     this.time = s.time; this.hourShown = Math.floor(this.hour); this.powerFlickerDone = this.hour >= 3;
     p.pos.set(s.player.x, 0, s.player.z); p.yaw = s.player.yaw; p.health = s.player.health; p.battery = s.player.battery;
-    p.inv = s.player.inv.slice(); p.selected = s.player.selected; if (s.player.ammo) p.ammo = { ...s.player.ammo }; p.stats.hides = s.stats.hides; p.stats.items = s.stats.items;
+    p.inv = s.player.inv.slice(); p.selected = s.player.selected; p.ammo = { taser: 0, flare: 0, stun: 0, ...(s.player.ammo ?? {}) }; if (p.has('stungun') && !p.ammo.stun) p.ammo.stun = 2; p.stats.hides = s.stats.hides; p.stats.items = s.stats.items;
     for (const it of s.items) {
       if (it.taken) continue;
       const mesh = makeItemMesh(it.k); const pos = new THREE.Vector3(...it.p); mesh.position.copy(pos); this.scene.add(mesh);
@@ -417,9 +419,9 @@ export class Game {
     const hints: Partial<Record<ItemKind, string>> = {
       keycard: 'Staff keycard — opens the STAFF ONLY doors.', fuse: 'Spare fuse — the electrical room breaker needs one.',
       battery: 'Battery — press its number to swap it into the flashlight.', medkit: 'First aid kit — press its number to heal.',
-      stungun: 'Stun gun (one shot) — press its number to fire at a creature in front of you.',
-      taser: `Taser (${this.player.ammo.taser} cartridges) — press its number to fire. Short range, reusable.`,
-      flaregun: `Flare gun (${this.player.ammo.flare} flares) — press its number to fire. Even a miss draws them to the flare.`,
+      stungun: `Stun gun (${this.player.ammo.stun} shots) — in your hand now. Press Use (E / click) to fire.`,
+      taser: `Taser (${this.player.ammo.taser} cartridges) — in your hand now. Press Use (E / click) to fire. Short range.`,
+      flaregun: `Flare gun (${this.player.ammo.flare} flares) — in your hand now. Press Use (E / click) to fire. Even a miss draws them to the flare.`,
       cartridges: `+3 taser cartridges (${this.player.ammo.taser}).`, flares: `+2 flares (${this.player.ammo.flare}).`,
       fuel: 'Diesel can — the generator in the underground storage needs it.', carkeys: 'Manager\'s car keys — the car is in the underground parking.',
     };
@@ -435,9 +437,9 @@ export class Game {
     const p = this.player;
     if (k === 'cartridges') { p.ammo.taser += 3; p.stats.items++; return true; }
     if (k === 'flares') { p.ammo.flare += 2; p.stats.items++; return true; }
-    if (k === 'taser' || k === 'flaregun') {
+    if (k === 'taser' || k === 'flaregun' || k === 'stungun') {
       if (p.has(k)) p.stats.items++; else if (!p.addItem(k)) return false;
-      if (k === 'taser') p.ammo.taser += 3; else p.ammo.flare += 2;
+      if (k === 'taser') p.ammo.taser += 3; else if (k === 'flaregun') p.ammo.flare += 2; else p.ammo.stun += 2;
       return true;
     }
     return p.addItem(k);
@@ -446,7 +448,7 @@ export class Game {
   private throwItem() {
     const p = this.player, k = p.inv[p.selected];
     if (!k) { this.ui.toast('Select an item (1–4) to throw it as a distraction.', 2.5); return; }
-    if (k === 'taser' || k === 'flaregun') { this.ui.toast('You keep the gun. Fire it with its number key.', 2.5); return; }
+    if (k === 'taser' || k === 'flaregun' || k === 'stungun') { this.ui.toast('You keep the gun. Press Use to fire it.', 2.5); return; }
     p.inv[p.selected] = null;
     if (this.client) {
       const pos = this.cam.position.clone().addScaledVector(p.forward, 0.4), vel = p.forward.clone().multiplyScalar(9).add(new THREE.Vector3(0, 2.5, 0));
@@ -611,13 +613,16 @@ export class Game {
   /** Fire the stun gun in slot i: one shot, then it's spent. */
   private fireStun(i: number) {
     const p = this.player, eye = this.cam.position.clone(), fwd = p.forward.clone();
-    p.inv[i] = null;
+    p.ammo.stun = Math.max(0, p.ammo.stun - 1);
+    if (p.ammo.stun <= 0) p.inv[i] = null;
+    this.recoil = 1;
     this.audio.zap(); this.analog.kick(0.35, 0.5); this.shake = Math.max(this.shake, 0.3); this.fovKick = -4;
     if (this.client) { this.net!.send({ t: 'act', a: 'stun', e: eye.toArray(), f: fwd.toArray() }); }
     const hit = this.client ? this.aimAt(eye, fwd) : this.stunRay(eye, fwd);
     this.beam(eye, fwd, hit ? hit.d : 14);
     if (!this.client) this.emitNoise(eye.x, eye.z, 10, 'zap', true);
-    this.ui.toast(hit ? 'Direct hit — it is down. It will not stay down for long. Go!' : 'Missed. The stun gun is spent.', 3.5);
+    const left = p.ammo.stun > 0 ? `${p.ammo.stun} shot left.` : 'The stun gun is spent.';
+    this.ui.toast(hit ? `Direct hit — it is down. It will not stay down for long. Go! (${left})` : `Missed. ${left}`, 3.5);
   }
   /** The creature the shot would hit: within 14 m, close to the line of fire, nothing in between. */
   private aimAt(eye: THREE.Vector3, fwd: THREE.Vector3, range = 14) {
@@ -644,7 +649,7 @@ export class Game {
   private fireGun(k: 'taser' | 'flaregun') {
     const p = this.player, pool = k === 'taser' ? 'taser' : 'flare';
     if (p.ammo[pool] <= 0) { this.audio.dryClick(); this.ui.toast(k === 'taser' ? 'Out of cartridges. Look for yellow boxes on shelves and desks.' : 'No flares left. Look for a red pack.', 3); return; }
-    p.ammo[pool]--;
+    p.ammo[pool]--; this.recoil = 1;
     const eye = this.cam.position.clone(), fwd = p.forward.clone();
     this.shake = Math.max(this.shake, 0.25); this.fovKick = -3;
     if (k === 'taser') {
@@ -685,9 +690,9 @@ export class Game {
     }
     const from = eye.clone().add(new THREE.Vector3(0, -0.15, 0)).addScaledVector(fwd, 0.4);
     const g = new THREE.Group();
-    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.18, 8), new THREE.MeshStandardMaterial({ color: 0x9a1010, emissive: 0xff3a1a, emissiveIntensity: 2 }));
+    const stick = new THREE.Mesh(FX.stickGeo, FX.stick);
     stick.rotation.z = Math.PI / 2; g.add(stick);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: 0xff5a2a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+    const glow = new THREE.Sprite(FX.glow());
     glow.scale.setScalar(0.9); g.add(glow);
     g.position.copy(from); this.scene.add(g);
     this.flares.push({ g, light: 0, from, to: land, t: 0, fly: Math.max(0.12, from.distanceTo(land) / 38), burn: 25, ping: 0, landed: false, live: !cosmetic && !this.client });
@@ -719,7 +724,7 @@ export class Game {
     const start = eye.clone().add(new THREE.Vector3(0, -0.15, 0)).addScaledVector(fwd, 0.3);
     const pts: THREE.Vector3[] = [];
     for (let k = 0; k <= 12; k++) { const q = start.clone().addScaledVector(fwd, (len - 0.3) * k / 12); if (k > 0 && k < 12) q.add(new THREE.Vector3((Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12)); pts.push(q); }
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 1, fog: false }));
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), FX.beam);
     this.flashT = 0.14; this.fxLight.color.setHex(0x9fd8ff); this.fxLight.position.copy(start);
     this.scene.add(line);
     let t = 0; const tick = () => { t += 1; (line.material as THREE.LineBasicMaterial).opacity = 1 - t / 8; if (t < 8) requestAnimationFrame(tick); else { this.scene.remove(line); line.geometry.dispose(); } };
@@ -820,7 +825,14 @@ export class Game {
       if (inp.wasPressed('inventory')) this.ui.toggleInventory();
       for (let i = 0; i < 4; i++) if (inp.codePressed('Digit' + (i + 1))) this.useSlot(i);
       if (inp.wasPressed('throw')) this.throwItem();
-      if (inp.wasPressed('interact') && this.focus) this.focus.use();
+      const gun = this.gunInHand();
+      if (inp.wasPressed('interact')) {
+        // with a gun in hand, Use fires — unless you are looking at something to use and nothing is in the line of fire
+        if (gun && !p.hidden && (!this.focus || this.aimAt(this.cam.position, p.forward, gun === 'taser' ? 9 : gun === 'flaregun' ? 25 : 14))) this.fireSelected();
+        else if (this.focus) this.focus.use();
+      }
+      if (inp.codePressed('Mouse0') && gun && !p.hidden) this.fireSelected();
+      if (inp.wasPressed('map')) this.ui.toggleMap();
       p.update(dt, inp, this.time);
     }
     this.coop?.update(dt);
@@ -828,6 +840,7 @@ export class Game {
     for (const d of this.level.doors) { d.update(dt); d.collider.enabled = !d.open && d.angle < 0.5; }
     this.updateItems(dt);
     this.updateFlares(dt);
+    this.updateViewmodel(dt);
     this.updateEvents(dt);
     this.story.update(dt);
     this.afterTick(dt);
@@ -871,10 +884,61 @@ export class Game {
     void inp;
   }
 
+  // ------------------------------------------------------------------ gun in hand
+  private recoil = 0; private vmShow = 0;
+  private vms: Partial<Record<'stungun' | 'taser' | 'flaregun', THREE.Object3D>> = {};
+  private vmRoot = new THREE.Group();
+  private buildViewmodels() {
+    this.cam.remove(this.vmRoot); this.vmRoot = new THREE.Group(); this.vms = {};
+    for (const k of ['stungun', 'taser', 'flaregun'] as const) {
+      const g = makeItemMesh(k); g.rotation.set(0, Math.PI / 2 + 0.12, 0); g.position.set(0, -0.08, 0); g.scale.setScalar(0.85);
+      g.traverse((o) => { if ((o as THREE.Sprite).isSprite) o.visible = false; (o as THREE.Mesh).castShadow = false; });
+      g.visible = false; this.vms[k] = g; this.vmRoot.add(g);
+    }
+    this.vmRoot.position.set(0.17, -0.15, -0.36); this.cam.add(this.vmRoot);
+  }
+  /** Compile every shader the night needs up front (loading screen), so nothing stutters later — firing included. */
+  private prewarm() {
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), FX.beam);
+    const fl = new THREE.Group(); fl.add(new THREE.Mesh(FX.stickGeo, FX.stick), new THREE.Sprite(FX.glow()));
+    const items = (['battery', 'keycard', 'fuse', 'medkit', 'fuel', 'carkeys', 'tape', 'cartridges', 'flares'] as ItemKind[]).map((k) => makeItemMesh(k));
+    const extra = [line, fl, ...items];
+    for (const o of extra) { o.position.copy(this.cam.position).add(new THREE.Vector3(0, 0, -2)); this.scene.add(o); }
+    for (const v of Object.values(this.vms)) v!.visible = true;
+    try { this.renderer.compile(this.scene, this.cam); } catch { /* compiling early is only an optimisation */ }
+    for (const o of extra) this.scene.remove(o);
+    for (const v of Object.values(this.vms)) v!.visible = false;
+  }
+  private updateViewmodel(dt: number) {
+    const k = this.gunInHand(), p = this.player;
+    const want = k && !p.hidden && this.mode === 'playing' ? 1 : 0;
+    this.vmShow += (want - this.vmShow) * Math.min(1, dt * 10);
+    for (const [kk, v] of Object.entries(this.vms)) v!.visible = this.vmShow > 0.02 && kk === k;
+    this.recoil = Math.max(0, this.recoil - dt * 6);
+    const sp = p.vel ? Math.hypot(p.vel.x, p.vel.z) : 0, bob = Math.sin(this.time * 9) * 0.008 * Math.min(1, sp / 3);
+    this.vmRoot.position.set(0.17, -0.15 - (1 - this.vmShow) * 0.25 + bob, -0.36 + this.recoil * 0.05);
+    this.vmRoot.rotation.set(this.recoil * 0.35, 0, 0);
+  }
+
+  /** The gun in the selected slot, if any. */
+  gunInHand(): 'stungun' | 'taser' | 'flaregun' | null {
+    if (this.spectating || !this.player.alive) return null;
+    const k = this.player.inv[this.player.selected];
+    return isGun(k) ? k : null;
+  }
+  private fireSelected() {
+    const k = this.gunInHand(); if (!k) return;
+    if (k === 'stungun') this.fireStun(this.player.selected); else this.fireGun(k);
+  }
+
   useSlot(i: number) {
     const k = this.player.inv[i];
-    if (k === 'stungun' && !this.spectating) { this.player.selected = i; this.fireStun(i); return; }
-    if ((k === 'taser' || k === 'flaregun') && !this.spectating) { this.player.selected = i; this.fireGun(k); return; }
+    if (isGun(k)) {
+      this.player.selected = i;
+      const n = k === 'stungun' ? this.player.ammo.stun : k === 'taser' ? this.player.ammo.taser : this.player.ammo.flare;
+      this.ui.toast(`${ITEM_NAMES[k!]} in hand (${n} left) — press Use to fire.`, 2.5);
+      return;
+    }
     const msg = this.player.useSlot(i);
     if (msg) this.ui.toast(msg, 2.5);
     else if (this.player.inv[i]) this.ui.toast(`${ITEM_NAMES[this.player.inv[i]!]} selected — G to throw it.`, 2);
@@ -922,7 +986,8 @@ export class Game {
       difficulty: this.diff.label, clock, spotted: this.monster.stats.spotted, hides: this.player.stats.hides,
       items: this.player.stats.items, notes: this.seenNotes.size, hardcore: this.diffKey === 'hardcore',
     });
-    setTimeout(() => this.audio.ctx?.suspend(), 2500);
+    setTimeout(() => { if (this.mode === 'over') this.audio.ctx?.suspend(); }, 2500);
+    this.ui.toggleMap(false);
   }
 
   get area() { return areaAt(this.player.pos.x, this.player.pos.z); }
@@ -931,6 +996,7 @@ export class Game {
   seed = 0;
   /** Host: everyone is in the lobby, start the night. */
   startHost(net: Net, diff: Difficulty) {
+    this.coop?.dispose(); this.coop = null;
     net.open = false;
     this.start(diff, undefined, true);
     this.net = net;
@@ -940,6 +1006,8 @@ export class Game {
   }
   /** Guest: build the same store from the host's seed and state. */
   startClient(net: Net, m: Msg) {
+    this.coop?.dispose(); this.coop = null; this.ui.toggleMap(false);
+    if (m.players) net.players = m.players;
     this.net = net;
     this.audio.init();
     this.build(m.diff, m.seed);
@@ -947,6 +1015,7 @@ export class Game {
     this.story.restore(m.story);
     this.syncItems(m.items);
     this.monster.model.root.visible = false;
+    this.prewarm();
     const idx = Math.max(0, net.players.findIndex((p) => p.id === net.myId));
     const st = this.level.playerStart; this.player.spawn(new THREE.Vector3(st.x + idx * 0.8, 0, st.z), Math.PI);
     this.coop.setupClient();
@@ -954,6 +1023,12 @@ export class Game {
     this.story.refreshObjective();
     this.ui.toast(`Co-op night hosted by ${net.nameOf(net.players[0]?.id)}.`, 5);
     this.input.enabled = true; this.input.clear(); this.input.requestLock();
+  }
+  /** Host, from the ending screen: a new night for the same group (guests follow automatically). */
+  againCoop() {
+    const net = this.net; if (!net || net.role !== 'host') return;
+    if (!net.players.some((p) => p.id !== net.myId)) this.ui.toast('Everyone else has left — you are on your own tonight.', 5);
+    this.startHost(net, this.diffKey);
   }
   /** The connection is gone: back to the menu. */
   netLeft(_why: string) {
@@ -1081,6 +1156,17 @@ function haloTex() {
 function mulberry32(a: number) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+
+/** Shared materials for gun effects: created once, so firing never compiles a new shader. */
+const FX = {
+  beam: new THREE.LineBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 1, fog: false }),
+  stick: new THREE.MeshStandardMaterial({ color: 0x9a1010, emissive: 0xff3a1a, emissiveIntensity: 2 }),
+  stickGeo: new THREE.CylinderGeometry(0.025, 0.025, 0.18, 8),
+  glowMat: null as THREE.SpriteMaterial | null,
+  glow() { return (this.glowMat ??= new THREE.SpriteMaterial({ map: haloTex(), color: 0xff5a2a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); },
+};
+
+const isGun = (k: ItemKind | null | undefined): k is 'stungun' | 'taser' | 'flaregun' => k === 'stungun' || k === 'taser' || k === 'flaregun';
 
 export function fmtClock(mins: number) {
   const h = Math.floor(mins / 60), mm = mins % 60;

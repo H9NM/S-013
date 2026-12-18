@@ -8,7 +8,7 @@ export interface SaveData {
   diff: Difficulty;
   time: number;
   savedAt: number;
-  player: { x: number; z: number; yaw: number; health: number; battery: number; inv: (ItemKind | null)[]; selected: number; ammo?: { taser: number; flare: number } };
+  player: { x: number; z: number; yaw: number; health: number; battery: number; inv: (ItemKind | null)[]; selected: number; ammo?: { taser: number; flare: number; stun?: number } };
   items: { k: ItemKind; p: [number, number, number]; taken: boolean }[];
   doors: { open: boolean; locked: boolean }[];
   fuseIn: boolean; power: boolean; notes: number[];

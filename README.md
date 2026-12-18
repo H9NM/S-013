@@ -38,9 +38,10 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
   - Bad ending: drive off with something chasing you.
   - Secret ending: find the four VHS tapes and watch them on the security office VCR.
 - **Survival**: hide in wardrobes, lockers, under beds and tables. Manage the flashlight battery.
-  Use a 4-slot inventory. Throw items as distractions. Guns buy time but never kill: one-shot
+  Use a 4-slot inventory. Throw items as distractions. Guns buy time but never kill. Select one to hold it, press Use to fire: two-shot
   stun guns (3 on Normal, fewer on harder difficulties), a reusable taser with cartridges, and a
   flare gun whose flares knock a creature down or, on a miss, burn and lure them away.
+- **Store map** (M or the Map button): floor plan, departments, landmarks, you and your teammates.
 - **Saving**: autosave, plus staff time clocks you can punch to save.
 - **Difficulties**: four, from Normal to Hardcore (permadeath).
 - **Look and feel**: analog VHS filter (can be switched off in Settings), a "low-res" option for
@@ -52,6 +53,7 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
 
 Open **Co-op** in the menu. One player picks **Host a night** and gets a 5-letter code. Up to five
 others enter that code under **Join**. When everyone is in, the host starts the night.
+When the night ends, the host's **Play again together** starts a new night for the same group.
 
 How it works:
 

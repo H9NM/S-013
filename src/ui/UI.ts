@@ -6,6 +6,7 @@ import type { Settings } from '../core/Settings';
 import { saveSettings } from '../core/Settings';
 import { readSave } from '../systems/Save';
 import { DIFFS, EndKind } from '../core/Types';
+import { MAP, CELL, COLS, ROWS, AREAS, areaAt, WORLD_W, WORLD_D } from '../world/MapData';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const ICON: Record<ItemKind, string> = {
@@ -25,11 +26,14 @@ const ICON: Record<ItemKind, string> = {
 const DESC: Record<ItemKind, string> = {
   battery: 'Swap into the flashlight (+65%). Or throw it as a distraction.',
   keycard: 'Opens STAFF ONLY doors.', fuse: 'Fits the breaker panel in the electrical room.', medkit: 'Restores 60 health.',
-  fuel: 'Diesel for the generator in the underground storage.', carkeys: "The manager's car keys. The car is in the underground parking.", tape: 'A VHS tape. Play it in the security office.', stungun: 'One shot. Press its number to fire at a creature in front of you: it drops for a few seconds.',
-  taser: 'Reusable, needs cartridges. Press its number to fire (about 9 m): the creature drops for ~5 seconds.',
-  flaregun: 'Press its number to fire a flare. A hit knocks a creature down for ~10 s. A miss lands and burns — the creatures go to look at it.',
+  fuel: 'Diesel for the generator in the underground storage.', carkeys: "The manager's car keys. The car is in the underground parking.", tape: 'A VHS tape. Play it in the security office.', stungun: 'Two shots. Select it (its number or tap), then press Use to fire at a creature in front of you: it drops for a few seconds.',
+  taser: 'Reusable, needs cartridges. Select it, then press Use to fire (about 9 m): the creature drops for ~5 seconds.',
+  flaregun: 'Select it, then press Use to fire a flare. A hit knocks a creature down for ~10 s. A miss lands and burns — the creatures go to look at it.',
   cartridges: 'Taser ammo.', flares: 'Flare gun ammo.',
 };
+
+/** Map scale: pixels per metre. */
+const MAP_S = 8;
 
 export class UI {
   game!: Game;
@@ -61,7 +65,10 @@ export class UI {
     $('b-psettings').onclick = () => { this.buildSettings(); show('settings', 'pause'); };
     $('b-restart').onclick = () => { $('pause').hidden = true; onStart(game.diffKey); };
     $('b-leave').onclick = () => { $('pause').hidden = true; game.quitToMenu(); this.toMenu(); };
-    $('b-again').onclick = () => { $('ending').hidden = true; onStart(game.diffKey); };
+    $('b-again').onclick = () => {
+      if (game.net) { if (game.net.role === 'host') { $('ending').hidden = true; game.againCoop(); } return; }
+      $('ending').hidden = true; onStart(game.diffKey);
+    };
     $('b-menu').onclick = () => { $('ending').hidden = true; game.quitToMenu(); this.toMenu(); };
     $('note-close').onclick = () => this.closeNote();
     $('b-fullscreen').onclick = () => {
@@ -120,6 +127,77 @@ export class UI {
     this.game.input.ignoreUnlock = true; this.game.input.releaseLock();
   }
   closeNote() { $('note').hidden = true; if (this.game.mode === 'playing') this.game.input.requestLock(); }
+  // ------------------------------------------------------------------ store map
+  mapOpen = false; private mapBase: HTMLCanvasElement | null = null; private mapFor: unknown = null;
+  toggleMap(force?: boolean) {
+    this.mapOpen = force ?? !this.mapOpen; $('map').hidden = !this.mapOpen;
+    if (this.mapOpen) this.drawMap();
+  }
+  /** The store directory: floor plan, departments and landmarks (drawn once per night). */
+  private buildMapBase() {
+    const g = this.game, L = g.level, E = L.east, S = MAP_S;
+    const c = document.createElement('canvas'); c.width = WORLD_W * S; c.height = WORLD_D * S;
+    const x = c.getContext('2d')!;
+    const under = new Set(['Underground storage', 'Parking garage', '???']);
+    const tint: Record<string, string> = { Warehouse: '#3b3a36', 'Staff corridor': '#33393f', 'Security office': '#33393f', 'Electrical room': '#33393f', 'Break room': '#33393f', 'Loading corridor': '#33393f' };
+    const secretOpen = g.story?.s?.secretOpen;
+    for (let r = 0; r < ROWS; r++) for (let col = 0; col < COLS; col++) {
+      const ch = MAP[r][col]; if (ch === '#') continue;
+      const cx = col * CELL + 1, cz = r * CELL + 1, area = areaAt(cx, cz);
+      if (area === '???' && !secretOpen) continue;
+      if (ch === 'H' && !secretOpen) continue;
+      x.fillStyle = under.has(area) ? '#262d29' : tint[area] ?? (cx > 63 ? '#3d3833' : '#46423b');
+      x.fillRect(col * CELL * S, r * CELL * S, CELL * S + 0.5, CELL * S + 0.5);
+      if (ch === 'p') { x.fillStyle = '#8d877a'; const horiz = MAP[r][col - 1] === 'p' || MAP[r][col + 1] === 'p'; if (horiz) x.fillRect(col * CELL * S, (cz - 0.12) * S, CELL * S, 0.24 * S + 1); else x.fillRect((cx - 0.12) * S, r * CELL * S, 0.24 * S + 1, CELL * S); }
+      if (ch === 'D' || ch === 'K' || ch === 'H') { x.fillStyle = ch === 'K' ? '#c0392b' : '#b08850'; x.beginPath(); x.arc(cx * S, cz * S, 0.55 * S, 0, 7); x.fill(); }
+      if (ch === 'G') { x.fillStyle = '#7fb6d8'; x.fillRect(col * CELL * S, (r * CELL + 0.2) * S, CELL * S, 0.3 * S); }
+    }
+    // downstairs: dashed outline
+    x.setLineDash([5, 4]); x.strokeStyle = '#6f8f7a'; x.lineWidth = 1.5; x.strokeRect(64 * S, 32 * S, 30 * S, 14 * S); x.setLineDash([]);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    for (const a of AREAS) {
+      if (a.name === '???' && !secretOpen) continue;
+      const mx = (a.x0 + a.x1) / 2, mz = (a.z0 + a.z1) / 2;
+      x.font = `600 ${a.x1 - a.x0 < 10 ? 10 : 12}px Inter, system-ui, sans-serif`; x.fillStyle = 'rgba(240,232,214,.78)';
+      const words = a.name.split(' '); const lines = a.x1 - a.x0 < 10 && words.length > 1 ? words : [a.name];
+      lines.forEach((t, i) => x.fillText(t, mx * S, (mz + (i - (lines.length - 1) / 2) * 1.6) * S));
+    }
+    x.font = '600 10px Inter, system-ui, sans-serif'; x.fillStyle = '#8fb39a'; x.fillText('(downstairs)', 87 * S, 33.4 * S);
+    // landmarks
+    const poi = (v: { x: number; z: number }, t: string, colr: string) => {
+      x.fillStyle = colr; x.beginPath(); x.arc(v.x * S, v.z * S, 3.2, 0, 7); x.fill();
+      x.font = '700 9.5px Inter, system-ui, sans-serif'; x.fillStyle = colr; x.fillText(t, v.x * S, v.z * S - 8);
+    };
+    poi(L.exitDoor, 'EMERGENCY EXIT', '#3ddc84'); poi(L.fuseBox, 'FUSE PANEL / BREAKER', '#f1c40f');
+    poi(E.safe, 'SAFE', '#e0a050'); poi(E.generator, 'GENERATOR', '#e0a050'); poi(E.car, 'CAR', '#e0a050'); poi(E.vcr, 'VCR', '#e0a050');
+    poi(E.stairsDown, 'STAIRS ▼', '#9ab'); poi(E.stairsUp, 'STAIRS ▲', '#9ab');
+    for (const t of E.timeClocks) poi(t, 'SAVE', '#7fd4ff');
+    poi({ x: 7.5, z: 46.4 }, 'MAIN ENTRANCE (locked)', '#7fb6d8');
+    this.mapBase = c; this.mapFor = L;
+  }
+  private drawMap() {
+    const g = this.game; if (!g.level) return;
+    if (!this.mapBase || this.mapFor !== g.level || this.mapSecret !== !!g.story?.s?.secretOpen) { this.mapSecret = !!g.story?.s?.secretOpen; this.buildMapBase(); }
+    const cv = $('map-c') as HTMLCanvasElement, S = MAP_S;
+    if (cv.width !== this.mapBase!.width) { cv.width = this.mapBase!.width; cv.height = this.mapBase!.height; }
+    const x = cv.getContext('2d')!; x.clearRect(0, 0, cv.width, cv.height); x.drawImage(this.mapBase!, 0, 0);
+    // teammates
+    const coop = g.coop;
+    if (coop) for (const [id, pl] of coop.poses) {
+      if (id === g.net?.myId) continue;
+      x.fillStyle = pl.al ? '#7fd4ff' : '#777'; x.beginPath(); x.arc(pl.p[0] * S, pl.p[2] * S, 4, 0, 7); x.fill();
+      x.font = '700 10px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.fillText(pl.name + (pl.al ? '' : ' †'), pl.p[0] * S, pl.p[2] * S + 12);
+    }
+    // you
+    const p = g.player, px = p.pos.x * S, pz = p.pos.z * S, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const pulse = 7 + Math.sin(performance.now() / 180) * 2;
+    x.strokeStyle = 'rgba(241,196,15,.5)'; x.lineWidth = 2; x.beginPath(); x.arc(px, pz, pulse + 4, 0, 7); x.stroke();
+    x.fillStyle = '#f1c40f'; x.beginPath();
+    x.moveTo(px + fx * 10, pz + fz * 10); x.lineTo(px - fx * 5 + fz * 6, pz - fz * 5 - fx * 6); x.lineTo(px - fx * 5 - fz * 6, pz - fz * 5 + fx * 6); x.closePath(); x.fill();
+    $('map-where').textContent = `You are in: ${g.area}`;
+  }
+  private mapSecret = false;
+
   toggleInventory() { this.invOpen = !this.invOpen; $('inventory').hidden = !this.invOpen; this.lastInvKey = ''; }
 
   updateHud(g: Game, fear: number) {
@@ -132,19 +210,24 @@ export class UI {
     const hp = $('health'); hp.textContent = p.health >= 100 ? 'Healthy' : p.health > 50 ? 'Bruised' : p.health > 0 ? 'Badly injured — limping' : 'Dead';
     hp.classList.toggle('hurt', p.health < 100);
     // slots
-    const key = p.inv.join(',') + p.selected + '|' + p.ammo.taser + ',' + p.ammo.flare;
+    const key = p.inv.join(',') + p.selected + '|' + p.ammo.taser + ',' + p.ammo.flare + ',' + p.ammo.stun;
     if (key !== this.lastInvKey) {
       this.lastInvKey = key;
-      const ammo = (k: ItemKind) => k === 'taser' ? ` · ${p.ammo.taser}` : k === 'flaregun' ? ` · ${p.ammo.flare}` : '';
+      const ammo = (k: ItemKind) => k === 'taser' ? ` · ${p.ammo.taser}` : k === 'flaregun' ? ` · ${p.ammo.flare}` : k === 'stungun' ? ` · ${p.ammo.stun}` : '';
       $('slots').innerHTML = p.inv.map((k, i) => `<div class="slot${i === p.selected ? ' sel' : ''}" data-i="${i}"><em>${i + 1}</em>${k ? ICON[k] + ITEM_NAMES[k] + ammo(k) : ''}</div>`).join('');
       $('inv-list').innerHTML = p.inv.map((k, i) => k ? `<div data-i="${i}">${ICON[k]}<span><b>${i + 1} · ${ITEM_NAMES[k]}${ammo(k)}</b><br>${DESC[k]}</span></div>` : '').join('') || '<p class="dim">Empty. Look on tables, shelves and counters.</p>';
     }
     // prompt
     const f = g.focus, pr = $('prompt');
     const keyName = (this.settings.bindings.interact || 'KeyE').replace(/^Key|^Digit/, '');
-    pr.innerHTML = f ? `<kbd>${g.input.touch ? 'Use' : keyName}</kbd>` : ''; if (f) pr.append(f.label);
-    pr.classList.toggle('no', !!f && !f.ok);
+    const gun = g.gunInHand();
+    const shots = gun === 'stungun' ? p.ammo.stun : gun === 'taser' ? p.ammo.taser : p.ammo.flare;
+    const label = f ? f.label : gun && !p.hidden ? `Fire the ${ITEM_NAMES[gun].toLowerCase()} (${shots} left)` : '';
+    pr.innerHTML = label ? `<kbd>${g.input.touch ? 'Use' : keyName}</kbd>` : ''; if (label) pr.append(label);
+    pr.classList.toggle('no', f ? !f.ok : !!gun && shots <= 0);
     $('crosshair').classList.toggle('on', !!f);
+    $('crosshair').classList.toggle('gun', !f && !!gun);
+    if (this.mapOpen) this.drawMap();
     // toast
     if (this.toastT > 0) { this.toastT -= 1 / 60; if (this.toastT <= 0) $('toast').style.opacity = '0'; }
     // effects
@@ -167,7 +250,10 @@ export class UI {
     $('end-kicker').textContent = T[0]; $('end-title').textContent = T[1]; $('end-text').textContent = T[2];
     const stat = (v: string | number, l: string) => `<div><b>${v}</b><span>${l}</span></div>`;
     $('end-stats').innerHTML = stat(s.clock, 'time reached') + stat(s.spotted, 'times spotted') + stat(s.hides, 'times hidden') + stat(s.items, 'items found') + stat(s.notes, 'notes read') + stat(s.difficulty, 'difficulty');
-    $('b-again').textContent = kind === 'dead' && s.hardcore ? 'New hardcore night' : 'Play again';
+    const net = this.game.net, again = $('b-again') as HTMLButtonElement;
+    again.textContent = net ? (net.role === 'host' ? 'Play again together' : 'Waiting for the host to start again…') : kind === 'dead' && s.hardcore ? 'New hardcore night' : 'Play again';
+    again.disabled = !!net && net.role !== 'host';
+    $('b-menu').textContent = net ? 'Leave the group' : 'Main menu';
     $('b-load').hidden = !(kind === 'dead' && !s.hardcore && readSave());
     $('fx-black').style.opacity = kind === 'dead' ? '1' : '0.6';
     setTimeout(() => { el.hidden = false; $('hud').hidden = true; }, kind === 'dead' ? 600 : 300);
@@ -246,5 +332,6 @@ export class UI {
       b.addEventListener('click', () => { if (a !== 'sprint') g().input.tap(a); });
     });
     $('t-pause').addEventListener('click', () => g().pause());
+    $('t-map').addEventListener('click', () => g().input.tap('map'));
   }
 }

@@ -158,6 +158,8 @@ export class Coop {
       case 'hit': g.remoteHit(m.dmg, m.hide, m.by); break;
       case 'toast': g.ui.toast(m.text, m.sec ?? 3); break;
       case 'end': g.end(m.kind as EndKind, true); break;
+      // the host started another night for the group
+      case 'start': g.startClient(this.net, m); break;
       case 'sfx': g.remoteSfx(m); break;
     }
   }

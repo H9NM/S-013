@@ -42,8 +42,9 @@
   <div id="inventory" hidden>
     <h3>Inventory</h3>
     <div id="inv-list"></div>
-    <p class="dim">Number keys or tap to use or select · G throws the selected item to make a noise somewhere else</p>
+    <p class="dim">Number keys or tap to use or select (a gun goes in your hand: Use fires it) · G throws the selected item to make a noise somewhere else</p>
   </div>
+  <div id="map" hidden><div class="map-in"><div class="map-head"><b>S-013 · Store map</b><span id="map-where"></span><span class="dim">M or the Map button to close</span></div><canvas id="map-c"></canvas></div></div>
   <div id="note" hidden><div class="paper"><h3 id="note-title"></h3><p id="note-text"></p><button id="note-close">Put it down</button></div></div>
   <div id="keypad" hidden><div class="pad"><h3>Wall safe</h3><div id="kp-disp">_ _ _ _</div><div id="kp-keys"></div><button id="kp-close">Step away</button></div></div>
   <div id="touch" hidden>
@@ -58,6 +59,7 @@
       <button data-a="inventory">Bag</button>
     </div>
     <button id="t-pause">II</button>
+    <button id="t-map">Map</button>
   </div>
 </div>
 
@@ -136,7 +138,7 @@
         <h3>What is in here with you</h3>
         <p><b>The Tall Man</b> hunts by sight and sound and remembers where you hide. <b>The Customer</b> (2 AM on Normal, 1 AM on harder nights) only moves when nobody is looking. <b>The Night Employee</b> (2 AM, Hard and up) carries a flashlight and whistles for the others. <b>The Crawler</b> (4 AM) stays low. Something in the <b>underground storage</b> hates light.</p>
         <h3>Guns</h3>
-        <p>None of them kill — they buy you time. Press a gun's number to fire at a creature in front of you. <b>Stun guns</b> have one shot (it drops for a few seconds). The <b>taser</b> is reusable but short-range and needs cartridges. The <b>flare gun</b>, somewhere in the far east wing, knocks a creature down for longer — and a flare that misses keeps burning and draws them to it.</p>
+        <p>None of them kill — they buy you time. Select a gun (its number, or tap its slot) to take it in your hand, then press <b>Use</b> (E, left click, or the Use button) to fire at a creature in front of you. <b>Stun guns</b> have two shots (it drops for a few seconds). The <b>taser</b> is reusable but short-range and needs cartridges. The <b>flare gun</b>, somewhere in the far east wing, knocks a creature down for longer — and a flare that misses keeps burning and draws them to it.</p>
         <h3>Saving &amp; co-op</h3>
         <p>The night autosaves; punch a staff time clock to save on purpose. In <b>Co-op</b> one player hosts and up to 5 join with a code. The creatures go after whoever is closest; if you die you watch the others.</p>
       </div>
@@ -145,8 +147,8 @@
         <table class="keys">
           <tr><td>WASD</td><td>Move</td></tr><tr><td>Mouse</td><td>Look</td></tr><tr><td>Shift</td><td>Sprint</td></tr>
           <tr><td>Ctrl</td><td>Crouch</td></tr><tr><td>Z</td><td>Crawl</td></tr><tr><td>Space</td><td>Jump / stand up</td></tr>
-          <tr><td>E</td><td>Interact, hide, leave hiding</td></tr><tr><td>F</td><td>Flashlight</td></tr><tr><td>1–4</td><td>Use / select item</td></tr>
-          <tr><td>G</td><td>Throw selected item</td></tr><tr><td>Tab</td><td>Inventory</td></tr><tr><td>Esc</td><td>Pause</td></tr>
+          <tr><td>E</td><td>Interact, hide, leave hiding</td></tr><tr><td>F</td><td>Flashlight</td></tr><tr><td>1–4</td><td>Use / select item (a gun goes in your hand)</td></tr><tr><td>Click</td><td>Fire the gun in your hand</td></tr>
+          <tr><td>G</td><td>Throw selected item</td></tr><tr><td>Tab</td><td>Inventory</td></tr><tr><td>M</td><td>Store map</td></tr><tr><td>Esc</td><td>Pause</td></tr>
         </table>
         <p class="dim">Phone or tablet: left stick to move, drag the right side to look.</p>
       </div>

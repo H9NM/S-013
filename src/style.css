@@ -61,10 +61,11 @@ h1, h2, h3 { font-family: Oswald, Impact, sans-serif; font-weight: 700; margin: 
 #joy { position: absolute; left: 28px; bottom: 100px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.2); pointer-events: auto; }
 #joy-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,.25); }
 #tbtns { position: absolute; right: 18px; bottom: 96px; display: grid; grid-template-columns: repeat(3, 62px); gap: 10px; pointer-events: auto; }
-#tbtns button, #t-pause { min-height: 54px; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); background: rgba(0,0,0,.4); font-size: 12px; font-weight: 600; }
+#tbtns button, #t-pause, #t-map { min-height: 54px; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); background: rgba(0,0,0,.4); font-size: 12px; font-weight: 600; }
 #tbtns .big { grid-column: 1 / 4; border-radius: 28px; background: rgba(241,196,15,.2); border-color: var(--yellow); }
 #tbtns button.on { background: rgba(241,196,15,.35); }
 #t-pause { position: absolute; right: 16px; top: 64px; width: 48px; min-height: 48px; pointer-events: auto; }
+#t-map { position: absolute; right: 74px; top: 64px; width: 48px; min-height: 48px; pointer-events: auto; font-size: 11px; }
 
 /* ---------- screens ---------- */
 .screen { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -181,3 +182,18 @@ body.vhs #fx-grain { display: none; }
 @media (max-width: 560px) { .mp-cols { grid-template-columns: 1fr; } }
 
 #loading .tip { max-width: 520px; margin: 14px auto 0; font: 500 15px/1.5 Inter, sans-serif; color: #b9b2a6; text-align: center; padding: 0 18px; }
+
+/* store map */
+#map { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,5,6,.62); pointer-events: none; z-index: 6; }
+#map[hidden] { display: none; }
+#map .map-in { background: rgba(14,13,12,.92); border: 1px solid #3a352c; border-radius: 10px; padding: 12px 14px 14px; max-width: 96vw; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+#map .map-head { display: flex; gap: 18px; align-items: baseline; margin-bottom: 8px; font-size: 14px; color: #e9e3d6; }
+#map .map-head b { color: var(--yellow); letter-spacing: .04em; }
+#map .map-head .dim { margin-left: auto; font-size: 12px; }
+#map-c { display: block; width: min(92vw, 1152px); height: auto; image-rendering: auto; border-radius: 4px; }
+#crosshair.gun { width: 14px; height: 14px; margin: -7px 0 0 -7px; background: none; border: 2px solid rgba(127,212,255,.85); }
+/* short landscape phones: keep the action grid clear of the pause / map buttons */
+@media (max-height: 440px) {
+  #tbtns { bottom: 58px; gap: 8px; grid-template-columns: repeat(3, 56px); }
+  #tbtns button { min-height: 46px; }
+}

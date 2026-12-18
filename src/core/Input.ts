@@ -1,12 +1,12 @@
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'crouch' | 'prone' | 'jump' | 'interact' | 'flashlight' | 'throw' | 'inventory' | 'pause';
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'crouch' | 'prone' | 'jump' | 'interact' | 'flashlight' | 'throw' | 'inventory' | 'map' | 'pause';
 
 export const DEFAULT_BINDINGS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', crouch: 'ControlLeft', prone: 'KeyZ',
-  jump: 'Space', interact: 'KeyE', flashlight: 'KeyF', throw: 'KeyG', inventory: 'Tab', pause: 'Escape',
+  jump: 'Space', interact: 'KeyE', flashlight: 'KeyF', throw: 'KeyG', inventory: 'Tab', map: 'KeyM', pause: 'Escape',
 };
 export const ACTION_LABELS: Record<Action, string> = {
   forward: 'Move forward', back: 'Move back', left: 'Move left', right: 'Move right', sprint: 'Sprint', crouch: 'Crouch (toggle)', prone: 'Crawl (toggle)',
-  jump: 'Jump', interact: 'Interact / hide', flashlight: 'Flashlight', throw: 'Throw selected item', inventory: 'Inventory', pause: 'Pause',
+  jump: 'Jump', interact: 'Use / hide / fire the gun in hand', flashlight: 'Flashlight', throw: 'Throw selected item', inventory: 'Inventory', map: 'Store map', pause: 'Pause',
 };
 
 /** Keyboard, mouse (pointer lock with drag-to-look fallback) and touch input. */
@@ -41,6 +41,7 @@ export class Input {
     canvas.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
       if (!this.locked) this.requestLock();
+      else if (e.button === 0) this.pressed.add('Mouse0'); // left click fires the gun in hand
       if (this.dragLook) this.dragging = true;
       e.preventDefault();
     });
