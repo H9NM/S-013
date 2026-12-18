@@ -14,7 +14,9 @@ npm run build:pages   # موقع GitHub Pages في docs/
 
 ## الموقع على GitHub Pages
 
-الموقع يُخدم من مجلد `docs/` في فرع `main`. لما تعدّل الكود، ابنِ الموقع من جديد وارفع `docs/`:
+الموقع: **https://h9nm.github.io/S-013/top10/**
+
+اللعبة منشورة داخل مستودع `H9NM/S-013` في مجلد `public/top10/`، وسير عمل GitHub Pages الموجود هناك ينشرها مع كل رفع على `main`. لما تعدّل الكود، ابنِ الموقع من جديد وانسخ محتوى `docs/` إلى `public/top10/` في S-013:
 
 ```bash
 npm run build:pages   # يبني docs/ مع ملف التطبيق والأيقونات وكود التشغيل بدون نت

@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 // رابط الموقع على GitHub Pages (لصورة المعاينة عند مشاركة الرابط)
-const SITE = process.env.PAGES_URL ?? 'https://h9nm.github.io/top10/';
+const SITE = process.env.PAGES_URL ?? 'https://h9nm.github.io/S-013/top10/';
 
 /** نسخة GitHub Pages: تطبيق يتثبّت على الشاشة الرئيسية باسم وأيقونة Top10 ويشتغل بدون نت */
 function pwa(): Plugin {
