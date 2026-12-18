@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { Game } from './Game';
 import type { Note } from '../world/Entities';
+import { WING_WAY, WING_ROUTE } from '../world/NewWing';
+
+/** The new east wing starts at x = 96. */
+const inWing = (x: number) => x > 95;
 
 type Consider = (pt: THREE.Vector3, range: number, f: () => { label: string; ok: boolean; use: () => void } | null) => void;
 
@@ -35,11 +39,14 @@ export class Story {
   setup() {
     const sp = this.east.spawns, pick = <T>(a: T[], n: number) => [...a].sort(() => Math.random() - 0.5).slice(0, n);
     const code = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
-    this.s = { code, notePos: pick(sp.codeNote, 2).map((v) => [v.x, v.y, v.z]), tapes: 0, played: 0, fuelIn: false, genOn: false, safeOpen: false, secretOpen: false };
+    // one half of the code is always out in the new wing, the other back in the store
+    const wing = this.g.level.wing.spawns, halves = pick([pick(sp.codeNote, 1)[0], pick(wing.note, 1)[0]], 2);
+    this.s = { code, notePos: halves.map((v) => [v.x, v.y, v.z]), tapes: 0, played: 0, fuelIn: false, genOn: false, safeOpen: false, secretOpen: false };
     this.placeNotes();
     // never on a spot another item already sits on
     const free = (a: THREE.Vector3[]) => { const f = a.filter((v) => !this.g.items.some((i) => i.pos.distanceTo(v) < 0.3)); return f.length ? f : a; };
-    pick(free(sp.tape), 4).forEach((p) => this.g.spawnItem('tape', p));
+    // three tapes in the store, the fourth somewhere out in the new wing
+    [...pick(free(sp.tape), 3), pick(free(wing.tape), 1)[0]].forEach((p) => this.g.spawnItem('tape', p));
     this.g.spawnItem('fuel', pick(free(sp.fuel), 1)[0]);
   }
   restore(st: StoryState) {
@@ -69,10 +76,17 @@ export class Story {
     if (p.has('carkeys')) return s.genOn ? 'Take the car — underground parking. The gate has power.' : 'The gate needs power: refuel and start the generator downstairs.';
     if (g.power) return 'The exit has power. Get to the emergency exit — south wall of the loading corridor.';
     if (g.fuseIn) return 'Throw the main breaker. It will be loud.';
-    if (!s.safeOpen && [0, 1].some((i) => g.seenNotes.has(this.noteBase + i))) return "The safe in the manager's office (east, past the restaurant) takes a 4-digit code. It is split across two notes.";
+    if (!s.safeOpen) {
+      const seen = [0, 1].filter((i) => g.seenNotes.has(this.noteBase + i));
+      if (seen.length === 1) {
+        const other = s.notePos[1 - seen[0]];
+        return "The safe in the manager's office takes a 4-digit code. You have half of it. " + (inWing(other[0]) ? `The other note is out in ${WING_WAY}. ${WING_ROUTE}` : 'The other note is back in the main store or the east wing.');
+      }
+      if (seen.length === 2) return "You have the whole code. Open the safe in the manager's office (east, past the restaurant).";
+    }
     if (p.has('fuse')) return p.has('keycard') || g.level.doors.some((d) => d.kind === 'key' && !d.locked) ? 'Insert the fuse in the electrical room panel (behind a STAFF ONLY door), then throw the breaker.' : 'Now find the staff keycard (it glows faintly) — the fuse panel is behind a STAFF ONLY door.';
-    if (p.has('keycard')) return 'Use the keycard on a STAFF ONLY door. Find the electrical room — and a spare fuse for its panel (it glows faintly).';
-    if (g.sawExit) return 'The emergency exit has no key — it opens when the power is back. Find the staff keycard and a spare fuse (both glow faintly).';
+    if (p.has('keycard')) return `Use the keycard on a STAFF ONLY door to find the electrical room. The spare fuse is out in ${WING_WAY} (it glows faintly). ${WING_ROUTE}`;
+    if (g.sawExit) return `The emergency exit has no key — it opens when the power is back. Get the staff keycard (showroom) and the spare fuse (out in ${WING_WAY}); both glow faintly. ${WING_ROUTE}`;
     return 'Survive until 6:00 AM — or escape: restore power to the emergency exit. Start with the staff keycard (somewhere in the showroom; it glows faintly).';
   }
   refreshObjective() { this.g.ui.objective(this.hint()); }
@@ -80,7 +94,8 @@ export class Story {
   /** Picking up a tape files it with the others instead of using an inventory slot. */
   takeTape() {
     this.s.tapes++; this.g.audio.pickup();
-    this.g.ui.toast(`VHS tape (${this.s.tapes}/4) — play it on the VCR in the security office.`, 4);
+    const wingLeft = this.s.tapes < 4 && this.g.items.some((i) => i.kind === 'tape' && !i.taken && inWing(i.pos.x));
+    this.g.ui.toast(`VHS tape (${this.s.tapes}/4) — play it on the VCR in the security office.` + (wingLeft && this.s.tapes >= 3 ? ` The last one is out in ${WING_WAY}. ${WING_ROUTE}` : ''), 5);
   }
 
   focus(consider: Consider) {

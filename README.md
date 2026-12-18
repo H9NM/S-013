@@ -37,6 +37,8 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
     Pour diesel into the generator, start it (loudly), and drive out through the parking gate.
   - Bad ending: drive off with something chasing you.
   - Secret ending: find the four VHS tapes and watch them on the security office VCR.
+  - Every way out except waiting needs something from the far east wing: the spare fuse is always
+    there, so is one half of the safe code, and so is one of the four tapes.
 - **Survival**: hide in wardrobes, lockers, under beds and tables. Manage the flashlight battery.
   Use a 4-slot inventory. Throw items as distractions. Guns buy time but never kill. Select one to hold it, press Use to fire: two-shot
   stun guns (3 on Normal, fewer on harder difficulties), a reusable taser with cartridges, and a

@@ -16,6 +16,7 @@ const TIPS = [
   'The safe code is split in two. Both halves are somewhere in the store.',
   'Starting the generator or throwing the breaker is very loud. Be ready to run.',
   'The emergency exit has no key. Keycard → spare fuse in the electrical room panel → main breaker, and it opens.',
+  'The spare fuse, half of the safe code and one tape are always out in the new east wing. Go through the cafeteria kitchen.',
   'Punch a staff time clock to save your night.',
   'In co-op, the creatures go after whoever is closest.',
   'A stun gun has two shots. Take it in hand with its number, fire with Use.',

@@ -12,12 +12,16 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export interface Wing {
   patrol: THREE.Vector3[];
   lamps: [number, number, number, number, string][];
-  spawns: { battery: THREE.Vector3[]; medkit: THREE.Vector3[]; gun: THREE.Vector3[]; ammo: THREE.Vector3[] };
+  spawns: { battery: THREE.Vector3[]; medkit: THREE.Vector3[]; gun: THREE.Vector3[]; ammo: THREE.Vector3[]; fuse: THREE.Vector3[]; note: THREE.Vector3[]; tape: THREE.Vector3[] };
   /** Pendant shades in the lighting department: they sway and flicker. */
   pendants: THREE.InstancedMesh;
 }
 
 const col = (c: number, rough = 0.7, emissive = 0, ei = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: rough, emissive, emissiveIntensity: ei });
+
+/** How to get there, for hints: the wing is reached from the cafeteria kitchen, or by the keycard door in the manager's office. */
+export const WING_WAY = 'the new east wing';
+export const WING_ROUTE = "Get there through the cafeteria kitchen, or the keycard door in the manager's office.";
 
 export function buildWing(c: F.Ctx): Wing {
   const { w, m, scene } = c;
@@ -235,6 +239,10 @@ export function buildWing(c: F.Ctx): Wing {
       medkit: [V(134, 0.92, 10.2), V(136, 0.78, 26.1), V(99, 0.82, 38), V(141, 0.05, 34.5)],
       gun: [V(138.5, 0.73, 28.9), V(110, 0.84, 21), V(122.5, 0.05, 12.5), V(102, 0.84, 27), V(130.5, 0.78, 26.8), V(117, 0.05, 33)],
       ammo: [V(136, 0.78, 20.3), V(128, 0.78, 20.3), V(139, 0.82, 38), V(97, 0.05, 16), V(112, 0.05, 6.5), V(135, 0.05, 15)],
+      // each way out needs one thing from out here: the spare fuse, half of the safe code, a tape
+      fuse: [V(102, 0.84, 21.35), V(110, 0.84, 26.65), V(127.6, 0.78, 20.2), V(124.3, 0.78, 25.9), V(114.4, 0.55, 12.9), V(134.2, 0.92, 9.2)],
+      note: [V(123.4, 0.77, 19.9), V(114.0, 0.54, 12.1), V(110.6, 0.83, 21.3)],
+      tape: [V(101.4, 0.84, 26.7), V(128.4, 0.92, 10.2), V(113.4, 0.55, 13.0), V(124.4, 0.78, 26.2)],
     },
   };
 }

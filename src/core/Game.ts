@@ -10,6 +10,7 @@ import { DIFFS, Difficulty, DiffParams, NoiseEvent, PlayerView, EndKind } from '
 import { Story } from './Story';
 import { ITEM_NAMES, ItemKind, WorldItem, HideSpot, Door, AMMO_KINDS } from '../world/Entities';
 import { areaAt } from '../world/MapData';
+import { WING_WAY, WING_ROUTE } from '../world/NewWing';
 import type { UI } from '../ui/UI';
 import type { Settings } from './Settings';
 import { SaveData, writeSave, clearSave } from '../systems/Save';
@@ -279,12 +280,13 @@ export class Game {
     const sp = this.level.spawns, ea = this.level.east.spawns, pick = <T>(a: T[], n: number) => [...a].sort(() => Math.random() - 0.5).slice(0, n);
     const add = (k: ItemKind, p: THREE.Vector3) => this.spawnItem(k, p);
     add('keycard', pick(sp.keycard, 1)[0]);
-    add('fuse', pick(sp.fuse, 1)[0]);
-    pick([...sp.battery, ...ea.battery, ...this.level.wing.spawns.battery], this.diff.batteries + 3).forEach((p) => add('battery', p));
-    const meds = pick([...sp.medkit, ...ea.medkit, ...this.level.wing.spawns.medkit], this.diff.medkits + 1); meds.forEach((p) => add('medkit', p));
-    // guns and ammo go on spots no other item is using
     const wg = this.level.wing.spawns;
-    const free = (a: THREE.Vector3[]) => a.filter((v) => !this.items.some((i) => i.pos.distanceTo(v) < 0.05));
+    // the spare fuse is always out in the new wing: the escape goes through it
+    add('fuse', pick(wg.fuse, 1)[0]);
+    // everything else goes on spots no other item is using
+    const free = (a: THREE.Vector3[]) => a.filter((v) => !this.items.some((i) => i.pos.distanceTo(v) < 0.3));
+    pick(free([...sp.battery, ...ea.battery, ...wg.battery]), this.diff.batteries + 3).forEach((p) => add('battery', p));
+    pick(free([...sp.medkit, ...ea.medkit, ...wg.medkit]), this.diff.medkits + 1).forEach((p) => add('medkit', p));
     pick(free([...sp.battery, ...ea.battery, ...sp.medkit, ...ea.medkit, ...wg.gun]), this.diff.stunGuns).forEach((p) => add('stungun', p));
     // the reusable guns: a taser somewhere in the store, the flare gun out in the new wing
     add('taser', pick(free([...sp.battery, ...ea.battery, ...wg.gun]), 1)[0]);
@@ -369,14 +371,14 @@ export class Game {
     const L = this.level;
     consider(L.fuseBox, 2.2, () => this.fuseIn ? null : p.has('fuse')
       ? { label: 'Insert the spare fuse', ok: true, use: () => { p.remove('fuse'); this.insertFuse(false); } }
-      : { label: 'Fuse panel — one fuse is missing', ok: false, use: () => { this.audio.denied(); this.ui.toast('One fuse is missing. A spare is lying somewhere in the store — it glows faintly.', 4); } });
+      : { label: 'Fuse panel — one fuse is missing', ok: false, use: () => { this.audio.denied(); this.ui.toast('One fuse is missing. The spare is out in ' + WING_WAY + ' (it glows faintly). ' + WING_ROUTE, 6); } });
     consider(L.breaker.position, 2.2, () => this.power ? null : this.fuseIn
       ? { label: 'Throw the main breaker (LOUD)', ok: true, use: () => this.client ? this.net!.send({ t: 'act', a: 'breaker' }) : this.throwBreaker() }
       : { label: 'Main breaker — it needs a working fuse first', ok: false, use: () => this.audio.denied() });
     this.story.focus(consider);
     consider(L.exitDoor, 2.4, () => this.power
       ? { label: 'Push through the emergency exit', ok: true, use: () => this.end('escape') }
-      : { label: 'Emergency exit — no power (it has no key)', ok: false, use: () => { this.audio.denied(); this.sawExit = true; this.ui.toast('No key opens this door — a magnetic lock holds it shut until the power is back. 1) Find the spare fuse. 2) Put it in the fuse panel in the electrical room (STAFF ONLY door — needs the keycard). 3) Throw the main breaker.', 8); this.story.refreshObjective(); } });
+      : { label: 'Emergency exit — no power (it has no key)', ok: false, use: () => { this.audio.denied(); this.sawExit = true; this.ui.toast('No key opens this door — a magnetic lock holds it shut until the power is back. 1) Find the spare fuse, out in ' + WING_WAY + ' (through the cafeteria kitchen). 2) Put it in the fuse panel in the electrical room (STAFF ONLY door — needs the keycard). 3) Throw the main breaker.', 8); this.story.refreshObjective(); } });
     return best;
   }
 
@@ -428,7 +430,7 @@ export class Game {
     this.ui.toast(hints[it.kind]!, 3.5);
     if (this.monster.state !== 'chase') this.autosave();
     if (it.kind === 'keycard' && !this.fuseIn) this.ui.objective('Use the keycard on a STAFF ONLY door. Find the electrical room.');
-    if (it.kind === 'fuse' && !this.fuseIn) this.ui.objective('Insert the fuse in the electrical room panel (staff wing).');
+    if (it.kind === 'fuse' && !this.fuseIn) this.ui.objective('Insert the fuse in the electrical room panel (staff wing, back in the main store).');
     if (it.kind === 'carkeys') this.story.refreshObjective();
   }
 
