@@ -107,7 +107,7 @@ export class Game {
   // ------------------------------------------------------------------ setup
   /** Builds a fresh store, player and monster. */
   private build(diff: Difficulty, seed = (Math.random() * 2 ** 31) | 0) {
-    this.diffKey = diff; this.diff = DIFFS[diff];
+    this.diffKey = diff; this.diff = DIFFS[diff]; this.deathShotT = -1; this.deathLight = null;
     if (this.scene) this.dispose();
     const scene = (this.scene = new THREE.Scene());
     scene.background = new THREE.Color(0x020203);
@@ -563,6 +563,7 @@ export class Game {
     if (this.mode === 'menu') { this.tickMenu(dt); this.analog.interference = 0.04; }
     else if (this.mode === 'playing' && !this.manual) this.tick(dt);
     else if (this.mode === 'dying') this.tickDying(dt);
+    else if (this.mode === 'over' && this.deathShotT >= 0) this.tickDeathShot(dt);
     this.render(dt);
   }
 
@@ -988,6 +989,7 @@ export class Game {
     });
     setTimeout(() => { if (this.mode === 'over') this.audio.ctx?.suspend(); }, 2500);
     this.ui.toggleMap(false);
+    if (kind === 'dead') this.setupDeathShot();
   }
 
   get area() { return areaAt(this.player.pos.x, this.player.pos.z); }
@@ -1116,6 +1118,46 @@ export class Game {
   }
   remoteSfx(_m: Msg) { /* reserved */ }
 
+  // ------------------------------------------------------------------ death screen backdrop
+  private deathShotT = -1; private deathLight: THREE.PointLight | null = null; private deathBase = 0;
+  /** Behind the death screen: a slow drift down a dark warehouse aisle. It is standing at the end of it, waiting. */
+  private setupDeathShot() {
+    this.deathShotT = 0;
+    const m = this.monster, mm = m.model;
+    for (const o of [this.crawler, this.employee, this.customer, this.unknown, ...(this.coop?.puppets ?? [])]) if (o) o.model.root.visible = false;
+    for (const r of this.coop?.remotes.values() ?? []) r.avatar.root.visible = false;
+    for (const a of this.coop?.others.values() ?? []) a.root.visible = false;
+    this.player.flashlightOn = false; this.player.light.visible = false; this.vmRoot.visible = false;
+    mm.root.visible = true; m.pos.set(DEATH.monster[0], 0, DEATH.monster[1]); m.yaw = Math.atan2(DEATH.cam[0] - DEATH.monster[0], DEATH.cam[2] - DEATH.monster[1]);
+    mm.root.position.copy(m.pos); mm.root.rotation.y = m.yaw;
+    mm.attack = 0; mm.run = 0; mm.jawOpen = 0.2; mm.duck = 0;
+    // two pinpoints where its eyes are
+    for (const s of [-1, 1]) { const e = new THREE.Sprite(FX.eyes()); e.scale.setScalar(0.14); e.position.set(s * 0.05, -0.005, 0.14); mm.head.add(e); }
+    // the toppled cart, and what is left on the floor
+    const cart = this.level.creepyCart; cart.position.set(38.4, 0.28, 8.7); cart.rotation.set(0, 0.9, 1.45);
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 28), new THREE.MeshStandardMaterial({ color: 0x5a0707, emissive: 0x1c0202, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.94 }));
+    pool.rotation.x = -Math.PI / 2; pool.scale.set(1.3, 0.8, 1); pool.position.set(37.6, 0.012, 9.6); this.scene.add(pool);
+    for (const lp of this.level.lamps) { lp.light.intensity = lp.area === 'Warehouse' ? lp.base * 0.6 : 0; }
+    // a cold light over it: borrow the nearest warehouse lamp (a new light would recompile every shader and stutter)
+    const near = (l: { light: THREE.PointLight }) => Math.hypot(l.light.position.x - DEATH.monster[0], l.light.position.z - DEATH.monster[1]);
+    const lamp = this.level.lamps.filter((l) => l.area === 'Warehouse').sort((a, b) => near(a) - near(b))[0];
+    if (lamp) {
+      const L = lamp.light; L.color.set(0x9fb2ff); L.position.set(DEATH.monster[0] + 0.6, 3.6, DEATH.monster[1] - 0.2); L.distance = 6.5; L.intensity = 5;
+      this.deathLight = L; this.deathBase = 5;
+    }
+    this.tickDeathShot(0);
+  }
+  private tickDeathShot(dt: number) {
+    this.deathShotT += dt; const t = this.deathShotT, [x, y, z] = DEATH.cam;
+    this.cam.position.set(x - Math.min(t, 40) * 0.035 + Math.sin(t * 0.21) * 0.08, y + Math.sin(t * 0.33) * 0.03, z + Math.sin(t * 0.13) * 0.12);
+    this.cam.rotation.set(DEATH.pitch + Math.sin(t * 0.17) * 0.008, DEATH.yaw + Math.sin(t * 0.11) * 0.02, Math.sin(t * 0.07) * 0.01, 'YXZ');
+    const mm = this.monster.model;
+    mm.targetHeadYaw = Math.sin(t * 0.25) * 0.08; mm.targetHeadPitch = -0.08 + Math.sin(t * 0.4) * 0.03; mm.jawOpen = 0.18 + Math.max(0, Math.sin(t * 0.35)) * 0.2;
+    mm.place(this.monster.pos, this.monster.yaw); mm.update(dt, 0);
+    if (this.deathLight) this.deathLight.intensity = Math.random() < dt * 0.6 ? this.deathBase * 0.2 : this.deathBase;
+    this.analog.interference = 0.06;
+  }
+
   /** After the death scene in co-op: watch the others (or the night ends if nobody is left). */
   private finishDeath() {
     if (!this.coop) { this.end('dead'); return; }
@@ -1143,6 +1185,8 @@ export class Game {
 }
 
 /** Menu backdrop shot: looking west down the main showroom aisle. */
+/** Death screen shot: down the middle warehouse aisle, toward the pallets. */
+const DEATH = { cam: [40.6, 1.45, 8.7], yaw: Math.PI / 2 + 0.62, pitch: 0.03, monster: [34.4, 8.85] };
 const MENU = { cam: [41.2, 1.55, 31.2], yaw: Math.PI / 2 - 0.04, pitch: 0.03, monster: [32.6, 38.2], monsterYaw: Math.atan2(8.6, -7.0) };
 
 let haloT: THREE.Texture | null = null;
@@ -1163,6 +1207,8 @@ const FX = {
   stick: new THREE.MeshStandardMaterial({ color: 0x9a1010, emissive: 0xff3a1a, emissiveIntensity: 2 }),
   stickGeo: new THREE.CylinderGeometry(0.025, 0.025, 0.18, 8),
   glowMat: null as THREE.SpriteMaterial | null,
+  eyeMat: null as THREE.SpriteMaterial | null,
+  eyes() { return (this.eyeMat ??= new THREE.SpriteMaterial({ map: haloTex(), color: 0xfff2b0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); },
   glow() { return (this.glowMat ??= new THREE.SpriteMaterial({ map: haloTex(), color: 0xff5a2a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); },
 };
 

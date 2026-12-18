@@ -35,6 +35,16 @@ const DESC: Record<ItemKind, string> = {
 /** Map scale: pixels per metre. */
 const MAP_S = 8;
 
+/** Small line icons for the ending stat cards. */
+const STAT_ICON: Record<string, string> = {
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  hide: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.9 8.4 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/>',
+  box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
+  note: '<path d="M6 2h9l4 4v16H6z"/><path d="M9 10h7M9 14h7M9 18h4"/>',
+  skull: '<path d="M12 2a8 8 0 0 0-8 8c0 3 1.5 4.6 3 5.5V19h10v-3.5c1.5-.9 3-2.5 3-5.5a8 8 0 0 0-8-8z"/><circle cx="9" cy="10.5" r="1.6"/><circle cx="15" cy="10.5" r="1.6"/><path d="M10 19v3M14 19v3"/>',
+};
+
 export class UI {
   game!: Game;
   private toastT = 0; private invOpen = false; private lastInvKey = '';
@@ -238,7 +248,7 @@ export class UI {
   }
 
   ending(kind: EndKind, s: { difficulty: string; clock: string; spotted: number; hides: number; items: number; notes: number; hardcore: boolean }) {
-    const el = $('ending'); el.classList.toggle('dead', kind === 'dead' || kind === 'bad');
+    const el = $('ending'); el.classList.toggle('dead', kind === 'dead' || kind === 'bad'); el.classList.toggle('died', kind === 'dead');
     const T = {
       survive: ['ENDING A — SURVIVED', '6:00 AM', 'The fluorescent lights stutter on, one aisle at a time. Somewhere in the warehouse, something very tall folds itself back into the dark. The day crew finds you sitting by the tills, not speaking.'],
       escape: ['ENDING B — ESCAPED', 'You got out', 'The maglock clunks open and you fall into the cold air of the car park. Behind the glass, the store is perfectly still. Then, at the far end of the kitchens, a pale shape steps into view and watches you leave.'],
@@ -248,14 +258,15 @@ export class UI {
       dead: [s.hardcore ? 'HARDCORE — PERMADEATH' : 'YOU DID NOT MAKE IT', 'Found', 'The night crew roster will list you as "did not clock out".'],
     }[kind];
     $('end-kicker').textContent = T[0]; $('end-title').textContent = T[1]; $('end-text').textContent = T[2];
-    const stat = (v: string | number, l: string) => `<div><b>${v}</b><span>${l}</span></div>`;
-    $('end-stats').innerHTML = stat(s.clock, 'time reached') + stat(s.spotted, 'times spotted') + stat(s.hides, 'times hidden') + stat(s.items, 'items found') + stat(s.notes, 'notes read') + stat(s.difficulty, 'difficulty');
+    $('end-title').dataset.text = T[1];
+    const stat = (v: string | number, l: string, i: string) => `<div><svg viewBox="0 0 24 24" aria-hidden="true">${STAT_ICON[i]}</svg><b>${v}</b><span>${l}</span></div>`;
+    $('end-stats').innerHTML = stat(s.clock, 'time reached', 'clock') + stat(s.spotted, 'times spotted', 'eye') + stat(s.hides, 'times hidden', 'hide') + stat(s.items, 'items found', 'box') + stat(s.notes, 'notes read', 'note') + stat(s.difficulty, 'difficulty', 'skull');
     const net = this.game.net, again = $('b-again') as HTMLButtonElement;
     again.textContent = net ? (net.role === 'host' ? 'Play again together' : 'Waiting for the host to start again…') : kind === 'dead' && s.hardcore ? 'New hardcore night' : 'Play again';
     again.disabled = !!net && net.role !== 'host';
     $('b-menu').textContent = net ? 'Leave the group' : 'Main menu';
     $('b-load').hidden = !(kind === 'dead' && !s.hardcore && readSave());
-    $('fx-black').style.opacity = kind === 'dead' ? '1' : '0.6';
+    $('fx-black').style.opacity = kind === 'dead' ? '0' : '0.6';
     setTimeout(() => { el.hidden = false; $('hud').hidden = true; }, kind === 'dead' ? 600 : 300);
   }
 

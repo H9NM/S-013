@@ -197,3 +197,70 @@ body.vhs #fx-grain { display: none; }
   #tbtns { bottom: 58px; gap: 8px; grid-template-columns: repeat(3, 56px); }
   #tbtns button { min-height: 46px; }
 }
+
+/* ---------- death screen: the store stays behind it, the panel is just a vignette ---------- */
+#ending.died { background: radial-gradient(ellipse 75% 70% at 50% 46%, rgba(0,0,0,.22), rgba(0,0,0,.5) 62%, rgba(0,0,0,.85)); backdrop-filter: none; }
+#ending.died::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+  background: linear-gradient(to bottom, rgba(0,0,0,.55), transparent 22%, transparent 55%, rgba(0,0,0,.8)); }
+#ending.died .panel-in { width: min(94vw, 600px); position: relative; padding-top: 34px; }
+#ending.died #end-kicker { color: #e2261c; font: 700 clamp(13px, 2.2vw, 16px) Oswald, sans-serif; letter-spacing: .32em; text-shadow: 0 0 12px rgba(200,0,0,.5); }
+#ending.died #end-title { position: relative; z-index: 1; display: table; margin: 2px auto 4px; color: #f1ede6; font: 400 clamp(76px, 17vw, 150px)/.9 'Rubik Dirt', Oswald, sans-serif;
+  letter-spacing: .02em; text-shadow: 0 4px 0 rgba(0,0,0,.6), 0 0 40px rgba(0,0,0,.9); }
+/* drips running off the title */
+#ending.died #end-title::after { content: ''; position: absolute; left: 4%; right: 4%; top: 80%; height: 30%; pointer-events: none;
+  background:
+    radial-gradient(4px 55% at 6% 0, #8f0b0b 98%, transparent) no-repeat,
+    radial-gradient(3px 85% at 23% 0, #a10d0d 98%, transparent) no-repeat,
+    radial-gradient(5px 40% at 47% 0, #7d0808 98%, transparent) no-repeat,
+    radial-gradient(3px 100% at 71% 0, #9a0c0c 98%, transparent) no-repeat,
+    radial-gradient(4px 50% at 92% 0, #860a0a 98%, transparent) no-repeat; }
+#ending.died .end-splat { position: absolute; left: 50%; top: 40px; width: min(80vw, 470px); height: 170px; transform: translateX(-46%) rotate(-6deg); z-index: 2;
+  pointer-events: none; mix-blend-mode: multiply; opacity: .9;
+  background:
+    radial-gradient(circle at 72% 38%, #9b0b0b 0 9%, transparent 9.6%),
+    radial-gradient(circle at 80% 30%, #8a0909 0 3%, transparent 3.5%),
+    radial-gradient(circle at 64% 52%, #a50f0f 0 4%, transparent 4.6%),
+    radial-gradient(circle at 86% 50%, #7e0808 0 2%, transparent 2.4%),
+    radial-gradient(circle at 58% 24%, #8f0a0a 0 1.6%, transparent 2%),
+    radial-gradient(circle at 93% 36%, #900a0a 0 1.2%, transparent 1.6%),
+    radial-gradient(circle at 76% 64%, #8a0909 0 1.4%, transparent 1.8%),
+    radial-gradient(circle at 18% 62%, #8f0a0a 0 2.4%, transparent 2.9%),
+    radial-gradient(circle at 12% 54%, #7c0808 0 1%, transparent 1.4%); }
+#ending:not(.died) .end-splat { display: none; }
+#ending.died #end-text { color: #d9d3ca; font-size: clamp(14px, 2vw, 17px); margin: 10px 0 0; text-shadow: 0 1px 6px #000; }
+#ending.died #end-stats { gap: 10px; margin: 22px 0 22px; }
+#ending.died #end-stats div { display: grid; justify-items: center; gap: 2px; padding: 12px 8px 11px; border-radius: 8px;
+  background: linear-gradient(180deg, rgba(30,32,38,.72), rgba(10,11,14,.82)); border: 1px solid rgba(255,255,255,.14);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 6px 18px rgba(0,0,0,.5); backdrop-filter: blur(3px); }
+#ending.died #end-stats svg { width: 20px; height: 20px; fill: none; stroke: #c9c3b8; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
+#ending.died #end-stats b { font: 700 clamp(20px, 3.4vw, 28px) Oswald, sans-serif; color: #f3efe8; }
+#ending.died #end-stats span { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #a29d95; }
+#ending.died nav { display: grid; gap: 10px; width: min(100%, 400px); margin: 0 auto; }
+#ending.died nav button { min-height: 50px; border-radius: 6px; font: 600 16px Oswald, sans-serif; letter-spacing: .12em; text-transform: uppercase;
+  background: rgba(12,13,16,.78); border: 1px solid rgba(255,255,255,.2); color: #e8e4dc; }
+#ending.died nav button:hover:not(:disabled) { border-color: #d01818; background: rgba(40,8,8,.8); }
+#ending.died nav button:disabled { opacity: .55; cursor: default; }
+#ending.died #b-load { position: relative; min-height: 60px; font-size: 19px; color: #141008; border: 2px solid #1a1406; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  background: linear-gradient(#f4cf2e, #e2b512); box-shadow: 0 0 0 1px #f8dd5a inset, 0 8px 24px rgba(0,0,0,.55); }
+/* hazard tape at both ends of the button */
+#ending.died #b-load::before, #ending.died #b-load::after { content: ''; position: absolute; top: 0; bottom: 0; width: 34px;
+  background: repeating-linear-gradient(-45deg, #141008 0 8px, transparent 8px 16px); opacity: .85; }
+#ending.died #b-load::before { left: 0; } #ending.died #b-load::after { right: 0; }
+#ending.died #b-load .play { width: 0; height: 0; border-left: 14px solid #141008; border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
+#ending.died #b-load:hover { background: linear-gradient(#ffe04a, #eec21c); color: #000; }
+@media (max-height: 520px) {
+  #ending.died .panel-in { padding-top: 10px; padding-bottom: 12px; width: min(96vw, 760px); }
+  #ending.died #end-title { font-size: clamp(54px, 15vh, 90px); }
+  #ending.died .end-splat { top: 30px; height: 100px; width: 300px; }
+  #ending.died #end-text { margin-top: 6px; }
+  #ending.died #end-title::after { height: 34%; }
+  #ending.died #end-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 12px 0; }
+  #ending.died #end-stats div { padding: 7px 4px; }
+  #ending.died #end-stats svg { width: 16px; height: 16px; }
+  #ending.died #end-stats b { font-size: 18px; }
+  #ending.died #end-stats span { font-size: 9px; letter-spacing: .06em; }
+  #ending.died nav { grid-template-columns: 1.4fr 1fr 1fr; width: 100%; gap: 8px; }
+  #ending.died nav button, #ending.died #b-load { min-height: 46px; font-size: 14px; }
+  #ending.died #b-load[hidden] { display: none; }
+}
