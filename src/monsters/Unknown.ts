@@ -73,6 +73,8 @@ export class Unknown extends Walker {
     m.place(this.pos, this.yaw);
   }
 
+  stun(_sec: number) { if (this.state !== 'gone') this.dissolve(); }
+
   /** The beam tears it apart: static, a gasp, and it is elsewhere. */
   private dissolve() {
     const c = this.ctx; this.burnT = 0;

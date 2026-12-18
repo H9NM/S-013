@@ -14,9 +14,9 @@ export interface HideSpot {
   occupied: boolean;
 }
 
-export type ItemKind = 'battery' | 'keycard' | 'fuse' | 'medkit' | 'fuel' | 'carkeys' | 'tape';
+export type ItemKind = 'battery' | 'keycard' | 'fuse' | 'medkit' | 'fuel' | 'carkeys' | 'tape' | 'stungun';
 export const ITEM_NAMES: Record<ItemKind, string> = {
-  battery: 'Battery', keycard: 'Staff keycard', fuse: 'Spare fuse', medkit: 'First aid kit', fuel: 'Diesel can', carkeys: "Manager's car keys", tape: 'VHS tape',
+  battery: 'Battery', keycard: 'Staff keycard', fuse: 'Spare fuse', medkit: 'First aid kit', fuel: 'Diesel can', carkeys: "Manager's car keys", tape: 'VHS tape', stungun: 'Stun gun',
 };
 
 export interface WorldItem { id: number; kind: ItemKind; mesh: THREE.Object3D; pos: THREE.Vector3; vel?: THREE.Vector3; taken: boolean; }

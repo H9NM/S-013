@@ -67,8 +67,10 @@ export class Story {
     if (p.has('carkeys')) return s.genOn ? 'Take the car — underground parking. The gate has power.' : 'The gate needs power: refuel and start the generator downstairs.';
     if (g.power) return 'The exit has power. Get to the emergency exit — south wall of the loading corridor.';
     if (g.fuseIn) return 'Throw the main breaker. It will be loud.';
+    if (!s.safeOpen && [0, 1].some((i) => g.seenNotes.has(this.noteBase + i))) return "The safe in the manager's office (east, past the restaurant) takes a 4-digit code. It is split across two notes.";
     if (p.has('fuse')) return 'Insert the fuse in the electrical room panel (staff wing).';
-    return 'Survive until 6:00 AM — or find a way out of S-013.';
+    if (p.has('keycard')) return 'Use the keycard on a STAFF ONLY door. Find the electrical room.';
+    return 'Survive until 6:00 AM — or find a way out. (A staff keycard is somewhere in the showroom; it glows faintly.)';
   }
   refreshObjective() { this.g.ui.objective(this.hint()); }
 
@@ -94,7 +96,7 @@ export class Story {
         : { label: 'Generator — the tank is empty', ok: false, use: () => { g.audio.denied(); g.ui.toast('It needs diesel. There must be a can somewhere in the store.', 3); } });
     // the car
     consider(E.car.clone().setY(1.0).add(new THREE.Vector3(0, 0, 1.1)), 2.6, () => !p.has('carkeys')
-      ? { label: 'Manager\'s car — locked', ok: false, use: () => { g.audio.denied(); g.ui.toast('Locked. The keys must be somewhere in the manager\'s office.', 3); } }
+      ? { label: 'Manager\'s car — locked', ok: false, use: () => { g.audio.denied(); g.ui.toast('Locked. The manager keeps the car keys in the office safe — the code is written on two notes somewhere in the store.', 5); } }
       : !s.genOn ? { label: 'Get in — the gate has no power', ok: false, use: () => { g.audio.denied(); g.ui.toast('The parking gate runs on the generator. It is dead.', 3); } }
         : { label: 'Get in and drive', ok: true, use: () => this.drive() });
     // the VCR

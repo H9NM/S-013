@@ -23,10 +23,10 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
   manager's office, and an underground storage with a parking garage.
 - **Five creatures**, all generated in code and animated like stop-motion puppets:
   - **The Tall Man**: hunts by sight and sound, remembers where you hide, gets bolder every hour.
-  - **The Customer** (1 AM): a mannequin that only moves while nobody is looking at it.
-  - **The Night Employee** (2 AM): carries a flashlight and opens staff doors. If it sees you it
+  - **The Customer** (2 AM on Normal, 1 AM on harder difficulties): a mannequin that only moves while nobody is looking at it.
+  - **The Night Employee** (2 AM, Hard and up): carries a flashlight and opens staff doors. If it sees you it
     whistles, and every creature in earshot comes running.
-  - **The Crawler** (3 AM): low, fast and hard to see coming.
+  - **The Crawler** (4 AM): low and hard to see coming.
   - **The Unknown**: lives in the underground storage. Nearly invisible in the dark, it
     dissolves when you hold your flashlight on it.
 - **Ways out** (puzzle solutions are randomised every night):
@@ -37,7 +37,8 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
   - Bad ending: drive off with something chasing you.
   - Secret ending: find the four VHS tapes and watch them on the security office VCR.
 - **Survival**: hide in wardrobes, lockers, under beds and tables. Manage the flashlight battery.
-  Use a 4-slot inventory. Throw items as distractions.
+  Use a 4-slot inventory. Throw items as distractions. A few one-shot stun guns drop a creature
+  for a few seconds (3 on Normal, fewer on harder difficulties).
 - **Saving**: autosave, plus staff time clocks you can punch to save.
 - **Difficulties**: four, from Normal to Hardcore (permadeath).
 - **Look and feel**: analog VHS filter (can be switched off in Settings), a "low-res" option for

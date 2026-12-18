@@ -10,7 +10,7 @@ import { WORLD_W, WORLD_D } from '../world/MapData';
 import { NAV_W, NAV_RES } from '../world/World';
 import type { Monster } from './Monster';
 
-export type MState = 'idle' | 'patrol' | 'watch' | 'suspicious' | 'investigate' | 'search' | 'hunt' | 'chase' | 'attack' | 'lost' | 'return' | 'checkHide';
+export type MState = 'stunned' | 'idle' | 'patrol' | 'watch' | 'suspicious' | 'investigate' | 'search' | 'hunt' | 'chase' | 'attack' | 'lost' | 'return' | 'checkHide';
 
 export interface MonsterCtx {
   nav: Nav; world: World; hides: HideSpot[]; audio: Audio; diff: DiffParams;
@@ -59,7 +59,8 @@ export class TallMan implements Monster {
 
   constructor(public ctx: MonsterCtx, start: THREE.Vector3, model?: StopMotionModel, kind: 'tall' | 'crawler' | 'employee' = 'tall') {
     this.model = model ?? new TallManModel(); this.kind = kind;
-    if (kind === 'crawler') this.speedScale = 1.12;
+    // the Crawler: fast for its size, but weaker and short-sighted
+    if (kind === 'crawler') { this.speedScale = 0.9; this.sightMul = 0.8; this.dmgMul = 0.6; }
     if (kind === 'employee') { this.speedScale = 0.95; this.sightMul = 1.25; this.dmgMul = 0.5; }
     this.pos.copy(start); this.lastPos.copy(start);
     this.model.root.position.copy(start);
@@ -235,8 +236,24 @@ export class TallMan implements Monster {
       .slice(0, 3);
   }
 
+  private stunT = 0;
+  /** Knocked down by a stun gun: it convulses on the spot, then gets up having lost you. */
+  stun(sec: number) {
+    this.stunT = sec; this.set('stunned', sec); this.awareness = 0; this.sawHide = null; this.checking = null; this.searchQueue = [];
+    this.ctx.audio.monsterScreech(this.headPos());
+  }
+
   update(dt: number) {
     const c = this.ctx, p = c.player, d = c.diff;
+    if (this.stunT > 0) {
+      this.stunT -= dt; this.speed = 0;
+      const m = this.model;
+      m.run = 0; m.search = 0; m.attack = 0; m.jawOpen = 0.9 + Math.random() * 0.3;
+      m.duck = Math.min(1, m.duck + dt * 3); m.targetHeadPitch = 0.9; m.targetHeadYaw = Math.sin(c.time() * 23) * 0.8;
+      m.update(dt, 0); m.place(this.pos, this.yaw + (Math.random() - 0.5) * 0.3);
+      if (this.stunT <= 0) { this.awareness = 0.3; this.set('lost', 1.5); }
+      return;
+    }
     this.stateT -= dt;
     this.perceiveT -= dt;
     if (this.perceiveT <= 0) { this.perceive(0.1); this.perceiveT = 0.1; }

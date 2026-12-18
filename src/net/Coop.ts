@@ -62,7 +62,7 @@ class Puppet implements Monster {
     this.speed = before.distanceTo(this.pos) / Math.max(dt, 1e-3);
     const m = this.model;
     m.run = this.anim.run; m.attack = this.anim.atk; m.jawOpen = this.anim.jaw;
-    if (m instanceof MannequinModel) m.frozen = this.state === 'frozen' || this.state === 'idle' && this.speed < 0.05;
+    if (m instanceof MannequinModel) m.frozen = this.state === 'frozen' || this.state === 'stunned' || this.state === 'idle' && this.speed < 0.05;
     if (m instanceof UnknownModel) m.shade.opacity = this.anim.vis;
     m.root.visible = this.state !== 'gone';
     m.update(dt, this.speed);
@@ -84,6 +84,7 @@ class Puppet implements Monster {
     }
   }
   headPos() { return new THREE.Vector3(this.pos.x, this.model.headH, this.pos.z); }
+  stun() { /* the host decides */ }
 }
 
 const makeModel = (k: MonsterKind): StopMotionModel =>

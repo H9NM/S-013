@@ -32,10 +32,14 @@ export class Customer extends Walker {
     return c.nav.los(p.eye.x, p.eye.y, p.eye.z, this.pos.x, 1.3, this.pos.z) || c.nav.los(p.eye.x, p.eye.y, p.eye.z, this.pos.x, 0.5, this.pos.z);
   }
 
+  private stunT = 0;
+  stun(sec: number) { if (this.state === 'gone') return; this.stunT = sec * 1.3; this.state = 'stunned'; this.speed = 0; this.model.frozen = true; this.ctx.audio.plastic(this.headPos(), 1.5); }
+
   update(dt: number) {
     const c = this.ctx, p = c.player, m = this.model;
     this.stateT -= dt;
     const distP = this.distP();
+    if (this.stunT > 0) { this.stunT -= dt; if (this.stunT <= 0) this.state = 'frozen'; m.update(dt, 0); return; }
     if (this.state === 'gone') {
       m.root.visible = false;
       if (this.stateT <= 0) { this.pos.copy(this.farFrom(this.spots)); m.root.visible = true; m.place(this.pos, this.yaw); m.root.position.copy(this.pos); this.state = 'frozen'; }

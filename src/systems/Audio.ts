@@ -210,6 +210,18 @@ export class Audio {
     this.burst(p, 600, 1.2, run ? 0.45 : 0.25, 0.1, 'bandpass'); this.burst(p, 120, 1, run ? 0.4 : 0.2, 0.1, 'lowpass');
     if (Math.random() < 0.5) for (let i = 0; i < 3; i++) this.burst(p, 4200 + Math.random() * 1500, 9, 0.06, 0.04, 'bandpass', 0.03 + i * 0.05);
   }
+  /** Stun gun: a capacitor whine, a sharp crack, then crackling. */
+  zap() {
+    if (!this.ctx) return;
+    this.tone(this.sfx, 1800, 6000, 0.12, 0.08, 'sine');
+    this.burst(this.sfx, 3000, 0.8, 0.9, 0.12, 'highpass', 0.1); this.burst(this.sfx, 180, 1, 0.6, 0.15, 'lowpass', 0.1);
+    for (let i = 0; i < 10; i++) this.burst(this.sfx, 2500 + Math.random() * 4000, 6, 0.25, 0.03, 'bandpass', 0.15 + i * 0.04 + Math.random() * 0.03);
+  }
+  /** Electric crackle on a stunned creature. */
+  sparks(pos: THREE.Vector3) {
+    if (!this.ctx) return; const p = this.panner(pos, 3, 1);
+    for (let i = 0; i < 16; i++) this.burst(p, 2000 + Math.random() * 5000, 5, 0.3, 0.025, 'bandpass', i * 0.07 + Math.random() * 0.05);
+  }
   /** The Customer: hollow plastic creaking, a joint popping back into place. */
   plastic(pos: THREE.Vector3, vol = 1) {
     if (!this.ctx) return; const p = this.panner(pos, 2.5, 1.1);

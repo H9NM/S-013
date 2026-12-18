@@ -171,7 +171,7 @@ export class Game {
       this.story.refreshObjective();
       this.ui.toast(`${fmtClock(Math.floor(this.hour * 60))} — you are back where you last felt safe.`, 4);
     } else {
-      this.ui.objective('Survive until 6:00 AM — or find a way out of S-013.');
+      this.story.refreshObjective();
       this.ui.toast('12:00 AM — the store is closed. You are not alone.', 5);
       if (!coop) this.autosave();
     }
@@ -278,7 +278,10 @@ export class Game {
     add('keycard', pick(sp.keycard, 1)[0]);
     add('fuse', pick(sp.fuse, 1)[0]);
     pick([...sp.battery, ...ea.battery], this.diff.batteries + 2).forEach((p) => add('battery', p));
-    pick([...sp.medkit, ...ea.medkit], this.diff.medkits + 1).forEach((p) => add('medkit', p));
+    const meds = pick([...sp.medkit, ...ea.medkit], this.diff.medkits + 1); meds.forEach((p) => add('medkit', p));
+    // stun guns go on spots no other item is using
+    const used = new Set(this.items.map((i) => i.pos.toArray().join()));
+    pick([...sp.battery, ...ea.battery, ...sp.medkit, ...ea.medkit].filter((v) => !used.has(v.toArray().join())), this.diff.stunGuns).forEach((p) => add('stungun', p));
   }
 
   // ------------------------------------------------------------------ helpers
@@ -353,7 +356,7 @@ export class Game {
       label: { wardrobe: 'Hide in the wardrobe', bed: 'Crawl under the bed', locker: 'Hide in the locker', table: 'Hide under the table' }[h.kind], ok: true,
       use: () => p.enterHide(h, this.time),
     }));
-    this.level.notes.forEach((n, i) => consider(new THREE.Vector3(n.x, n.y, n.z), 2.0, () => ({ label: `Read: ${n.title}`, ok: true, use: () => { this.seenNotes.add(i); this.ui.note(n.title, n.text); } })));
+    this.level.notes.forEach((n, i) => consider(new THREE.Vector3(n.x, n.y, n.z), 2.4, () => ({ label: `Read: ${n.title}`, ok: true, use: () => { this.seenNotes.add(i); this.ui.note(n.title, n.text); this.story.refreshObjective(); } })));
     const L = this.level;
     consider(L.fuseBox, 2.2, () => this.fuseIn ? null : p.has('fuse')
       ? { label: 'Insert the spare fuse', ok: true, use: () => { p.remove('fuse'); this.insertFuse(false); } }
@@ -407,6 +410,7 @@ export class Game {
     const hints: Partial<Record<ItemKind, string>> = {
       keycard: 'Staff keycard — opens the STAFF ONLY doors.', fuse: 'Spare fuse — the electrical room breaker needs one.',
       battery: 'Battery — press its number to swap it into the flashlight.', medkit: 'First aid kit — press its number to heal.',
+      stungun: 'Stun gun (one shot) — press its number to fire at a creature in front of you.',
       fuel: 'Diesel can — the generator in the underground storage needs it.', carkeys: 'Manager\'s car keys — the car is in the underground parking.',
     };
     this.ui.toast(hints[it.kind]!, 3.5);
@@ -460,6 +464,8 @@ export class Game {
       } else {
         const glow = (it.mesh.userData.glow as THREE.MeshStandardMaterial | undefined);
         if (glow) glow.emissiveIntensity = 0.35 + Math.sin(this.time * 3 + it.id) * 0.25;
+        const halo = it.mesh.userData.halo as THREE.SpriteMaterial | undefined;
+        if (halo) halo.opacity = 0.32 + Math.max(0, Math.sin(this.time * 2.2 + it.id)) * 0.4;
       }
     }
   }
@@ -480,8 +486,10 @@ export class Game {
     const h = Math.floor(this.hour);
     if (h > this.hourShown && h < 6) {
       this.hourShown = h;
-      const msgs = ['', this.extraMonsters ? '' : '1:00 AM — something is walking the showroom.', this.extraMonsters ? '' : '2:00 AM — it is learning where you go.', '', '4:00 AM — it is getting impatient.', '5:00 AM — one more hour. It knows that too.'];
-      if (msgs[h]) this.ui.toast(msgs[h], 5);
+      const msgs = ['', '1:00 AM — something is walking the showroom.', '2:00 AM — it is learning where you go.', '3:00 AM — the power is failing.', '4:00 AM — it is getting impatient.', '5:00 AM — one more hour. It knows that too.'];
+      // an arrival has its own message that hour
+      const D = this.diff, arrives = (this.extraMonsters && (D.customerHour === h || D.employeeHour === h)) || (this.crawlerEnabled && D.crawlerHour === h);
+      if (msgs[h] && !arrives) this.ui.toast(msgs[h], 5);
       if (h === 3 && !this.powerFlickerDone) { this.powerFlickerDone = true; for (const lp of L.lamps) lp.flicker = 2 + Math.random() * 2; this.audio.silence(4); }
       if (h === 5) this.audio.announcement();
     }
@@ -559,36 +567,80 @@ export class Game {
       this.unknown = new Unknown(this.mctx(() => this.unknown!), E.underPatrol[3].clone(), E.underPatrol);
       this.scene.add(this.unknown.model.root);
     }
-    if (!this.customer && this.hour >= 1) {
+    const D = this.diff;
+    if (!this.customer && D.customerHour !== null && this.hour >= D.customerHour) {
       const pts = L.patrol.filter((q) => q.distanceTo(p.pos) > 18);
       const at = (pts.length ? pts : L.patrol)[(Math.random() * (pts.length || L.patrol.length)) | 0];
       this.customer = new Customer(this.mctx(() => this.customer!), at.clone(), L.patrol);
       this.scene.add(this.customer.model.root);
-      this.ui.toast('1:00 AM — one of the showroom mannequins is not where it was. Don\'t take your eyes off it.', 6);
+      this.ui.toast(`${D.customerHour}:00 AM — one of the showroom mannequins is not where it was. Don't take your eyes off it.`, 6);
     }
-    if (!this.employee && this.hour >= 2) {
+    if (!this.employee && D.employeeHour !== null && this.hour >= D.employeeHour) {
       const route = [...L.staffPatrol, ...E.eastPatrol];
       let far = route[0], fd = -1; for (const q of route) { const d = q.distanceTo(p.pos); if (d > fd) { fd = d; far = q; } }
       this.employee = new TallMan(this.mctx(() => this.employee!), far.clone(), new EmployeeModel(), 'employee');
       this.employee.patrolPts = route; this.employee.stateT = 3;
       this.scene.add(this.employee.model.root);
-      this.ui.toast('2:00 AM — someone is still on shift. You can see their flashlight. If they see you, they will call the others.', 7);
+      this.ui.toast(`${D.employeeHour}:00 AM — someone is still on shift. You can see their flashlight. If they see you, they will call the others.`, 7);
     }
   }
+  /** Fire the stun gun in slot i: one shot, then it's spent. */
+  private fireStun(i: number) {
+    const p = this.player, eye = this.cam.position.clone(), fwd = p.forward.clone();
+    p.inv[i] = null;
+    this.audio.zap(); this.analog.kick(0.35, 0.5); this.shake = Math.max(this.shake, 0.3); this.fovKick = -4;
+    if (this.client) { this.net!.send({ t: 'act', a: 'stun', e: eye.toArray(), f: fwd.toArray() }); }
+    const hit = this.client ? this.aimAt(eye, fwd) : this.stunRay(eye, fwd);
+    this.beam(eye, fwd, hit ? hit.d : 14);
+    if (!this.client) this.emitNoise(eye.x, eye.z, 10, 'zap', true);
+    this.ui.toast(hit ? 'Direct hit — it is down. It will not stay down for long. Go!' : 'Missed. The stun gun is spent.', 3.5);
+  }
+  /** The creature the shot would hit: within 14 m, close to the line of fire, nothing in between. */
+  private aimAt(eye: THREE.Vector3, fwd: THREE.Vector3) {
+    let best: { m: Monster; d: number } | null = null;
+    for (const m of this.monsters) {
+      if (m.state === 'gone' || m.state === 'stunned') continue;
+      const c = new THREE.Vector3(m.pos.x, Math.min(1.3, m.model.headH * 0.7), m.pos.z), v = c.clone().sub(eye), d = v.dot(fwd);
+      if (d < 0.3 || d > 14) continue;
+      const off = v.addScaledVector(fwd, -d).length();
+      if (off > 0.65 + d * 0.03) continue;
+      if (!this.nav.los(eye.x, eye.y, eye.z, c.x, c.y, c.z) && d > 1.5) continue;
+      if (!best || d < best.d) best = { m, d };
+    }
+    return best;
+  }
+  /** Host: apply a shot (also guests' shots). */
+  stunRay(eye: THREE.Vector3, fwd: THREE.Vector3) {
+    const hit = this.aimAt(eye, fwd);
+    if (hit) { hit.m.stun(6 + Math.random() * 2); this.audio.sparks(hit.m.headPos()); }
+    return hit;
+  }
+  /** A short-lived electric arc from the gun. */
+  private beam(eye: THREE.Vector3, fwd: THREE.Vector3, len: number) {
+    const start = eye.clone().add(new THREE.Vector3(0, -0.15, 0)).addScaledVector(fwd, 0.3);
+    const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 12; k++) { const q = start.clone().addScaledVector(fwd, (len - 0.3) * k / 12); if (k > 0 && k < 12) q.add(new THREE.Vector3((Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12)); pts.push(q); }
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 1, fog: false }));
+    const flash = new THREE.PointLight(0x9fd8ff, 30, 10, 1.5); flash.position.copy(start);
+    this.scene.add(line, flash);
+    let t = 0; const tick = () => { t += 1; (line.material as THREE.LineBasicMaterial).opacity = 1 - t / 8; flash.intensity = 30 * (1 - t / 8); if (t < 8) requestAnimationFrame(tick); else { this.scene.remove(line, flash); line.geometry.dispose(); } };
+    requestAnimationFrame(tick);
+  }
+
   /** Nearest creature to the player (and its distance). */
   private nearest() {
     let best: Monster = this.monster, bd = Infinity;
     for (const m of this.monsters) { const d = Math.hypot(m.pos.x - this.player.pos.x, m.pos.z - this.player.pos.z); if (d < bd) { bd = d; best = m; } }
     return { m: best, d: bd };
   }
-  /** The Crawler gets in at 3 AM, as far from the player as it can. */
+  /** The Crawler gets in at 4 AM, as far from the player as it can. */
   private spawnCrawler() {
     const p = this.player; let far = this.level.patrol[0], fd = -1;
     for (const q of this.level.patrol) { const d = q.distanceTo(p.pos) - (this.monster.pos.distanceTo(q) < 10 ? 30 : 0); if (d > fd) { fd = d; far = q; } }
     this.crawler = new TallMan(this.mctx(() => this.crawler!), far.clone(), new CrawlerModel(), 'crawler');
     this.crawler.stateT = 4;
     this.scene.add(this.crawler.model.root);
-    this.ui.toast('3:00 AM — the power is failing, and something else got in. It stays low. Listen for it on the floor.', 7);
+    this.ui.toast(`${this.diff.crawlerHour}:00 AM — something else got in. It stays low. Listen for it on the floor.`, 7);
   }
 
   /** Draws the frame through the analog filter, with camera shake and zoom punches on top. */
@@ -684,7 +736,7 @@ export class Game {
 
   private simulateMonsters(dt: number) {
     this.monster.update(dt);
-    if (!this.crawler && this.crawlerEnabled && this.hour >= 3) this.spawnCrawler();
+    if (!this.crawler && this.crawlerEnabled && this.hour >= this.diff.crawlerHour) this.spawnCrawler();
     this.crawler?.update(dt);
     if (this.extraMonsters) {
       this.spawnExtras();
@@ -720,6 +772,7 @@ export class Game {
   }
 
   useSlot(i: number) {
+    if (this.player.inv[i] === 'stungun' && !this.spectating) { this.player.selected = i; this.fireStun(i); return; }
     const msg = this.player.useSlot(i);
     if (msg) this.ui.toast(msg, 2.5);
     else if (this.player.inv[i]) this.ui.toast(`${ITEM_NAMES[this.player.inv[i]!]} selected — G to throw it.`, 2);
@@ -831,6 +884,7 @@ export class Game {
         this.items.push({ id: this.itemId++, kind: m.k, mesh, pos, vel: new THREE.Vector3(...(m.v as [number, number, number])), taken: false });
         break;
       }
+      case 'stun': this.stunRay(new THREE.Vector3(...(m.e as [number, number, number])), new THREE.Vector3(...(m.f as [number, number, number]))); break;
       case 'fuse': this.insertFuse(true); break;
       case 'breaker': if (this.fuseIn && !this.power) this.throwBreaker(); break;
       case 'fuel': this.story.s.fuelIn = true; break;
@@ -913,6 +967,14 @@ export class Game {
 /** Menu backdrop shot: looking west down the main showroom aisle. */
 const MENU = { cam: [41.2, 1.55, 31.2], yaw: Math.PI / 2 - 0.04, pitch: 0.03, monster: [32.6, 38.2], monsterYaw: Math.atan2(8.6, -7.0) };
 
+let haloT: THREE.Texture | null = null;
+function haloTex() {
+  if (haloT) return haloT;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); haloT = new THREE.CanvasTexture(c); return haloT;
+}
+
 function mulberry32(a: number) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
@@ -943,6 +1005,13 @@ function makeItemMesh(k: ItemKind): THREE.Object3D {
     mk(new THREE.BoxGeometry(0.3, 0.36, 0.16), red, 0.18);
     mk(new THREE.BoxGeometry(0.2, 0.04, 0.04), red, 0.39);
     mk(new THREE.CylinderGeometry(0.025, 0.025, 0.08, 10), glow, 0.38).position.x = 0.11;
+  } else if (k === 'stungun') {
+    const yel = new THREE.MeshStandardMaterial({ color: 0xd9a90f, roughness: 0.5, emissive: 0x3a2a00, emissiveIntensity: 0.5 });
+    const blk = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.6 });
+    mk(new THREE.BoxGeometry(0.22, 0.07, 0.05), yel, 0.08);
+    mk(new THREE.BoxGeometry(0.06, 0.12, 0.045), blk, 0.03).position.x = -0.07;
+    for (const z of [-0.012, 0.012]) { const pr = mk(new THREE.BoxGeometry(0.02, 0.01, 0.006), glow, 0.08); pr.position.set(0.12, 0.08, z); }
+    g.rotation.y = 0.6;
   } else if (k === 'carkeys') {
     const metal = new THREE.MeshStandardMaterial({ color: 0xcfd3d6, metalness: 0.9, roughness: 0.25 });
     mk(new THREE.BoxGeometry(0.05, 0.016, 0.09), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5 }), 0.01);
@@ -964,5 +1033,10 @@ function makeItemMesh(k: ItemKind): THREE.Object3D {
     g.userData.glow = undefined;
   }
   if (!g.userData.glow && k !== 'medkit') g.userData.glow = glow;
+  // the items that unlock a way out shimmer faintly, so they can be spotted from across a dark room
+  if (k === 'keycard' || k === 'fuse' || k === 'carkeys' || k === 'fuel' || k === 'tape' || k === 'stungun') {
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: k === 'stungun' ? 0x9fd8ff : 0xffe2a0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.5 }));
+    halo.scale.setScalar(0.8); halo.position.y = 0.06; g.add(halo); g.userData.halo = halo.material;
+  }
   return g;
 }

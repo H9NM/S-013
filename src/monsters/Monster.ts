@@ -13,6 +13,8 @@ export interface Monster {
   model: StopMotionModel;
   update(dt: number): void;
   headPos(): THREE.Vector3;
+  /** Hit by a stun gun. */
+  stun(sec: number): void;
 }
 
 /** Path-following and collision for the simpler creatures. */
@@ -25,6 +27,7 @@ export abstract class Walker implements Monster {
     this.pos.copy(start); model.root.position.copy(start);
   }
   abstract update(dt: number): void;
+  abstract stun(sec: number): void;
   headPos() { return new THREE.Vector3(this.pos.x, this.model.headH, this.pos.z); }
   protected canOpen = (d: Door) => d.kind === 'normal';
   protected distP() { const p = this.ctx.player.pos; return Math.hypot(p.x - this.pos.x, p.z - this.pos.z); }

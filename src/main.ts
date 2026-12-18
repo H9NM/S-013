@@ -17,6 +17,8 @@ const TIPS = [
   'Starting the generator or throwing the breaker is very loud. Be ready to run.',
   'Punch a staff time clock to save your night.',
   'In co-op, the creatures go after whoever is closest.',
+  'A stun gun has one shot. Save it for when something has you cornered.',
+  'Read both halves of the safe code, then find the safe in the manager\'s office.',
 ];
 const settings = loadSettings();
 const ui = new UI(settings);

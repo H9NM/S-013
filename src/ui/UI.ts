@@ -16,11 +16,12 @@ const ICON: Record<ItemKind, string> = {
   fuel: '<svg viewBox="0 0 24 24"><path d="M6 6h9l3 3v11H6z" fill="#b8201c"/><rect x="8" y="3" width="5" height="3" fill="#333"/><rect x="9" y="11" width="6" height="5" fill="none" stroke="#f1c40f" stroke-width="1.5"/></svg>',
   carkeys: '<svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4" fill="none" stroke="#ddd" stroke-width="2"/><rect x="11" y="11" width="10" height="2" fill="#ddd"/><rect x="17" y="13" width="2" height="3" fill="#ddd"/></svg>',
   tape: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="1" fill="#222" stroke="#666"/><circle cx="9" cy="12.5" r="2" fill="#ddd"/><circle cx="15" cy="12.5" r="2" fill="#ddd"/></svg>',
+  stungun: '<svg viewBox="0 0 24 24"><path d="M3 8h14l2 2v3H11l-1 6H6l1-6H3z" fill="#f1c40f"/><path d="M19 10l3-1M19 12l3 1" stroke="#7fd4ff" stroke-width="1.5"/></svg>',
 };
 const DESC: Record<ItemKind, string> = {
   battery: 'Swap into the flashlight (+65%). Or throw it as a distraction.',
   keycard: 'Opens STAFF ONLY doors.', fuse: 'Fits the breaker panel in the electrical room.', medkit: 'Restores 60 health.',
-  fuel: 'Diesel for the generator in the underground storage.', carkeys: "The manager's car keys. The car is in the underground parking.", tape: 'A VHS tape. Play it in the security office.',
+  fuel: 'Diesel for the generator in the underground storage.', carkeys: "The manager's car keys. The car is in the underground parking.", tape: 'A VHS tape. Play it in the security office.', stungun: 'One shot. Press its number to fire at a creature in front of you: it drops for a few seconds.',
 };
 
 export class UI {
