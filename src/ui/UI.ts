@@ -17,11 +17,18 @@ const ICON: Record<ItemKind, string> = {
   carkeys: '<svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4" fill="none" stroke="#ddd" stroke-width="2"/><rect x="11" y="11" width="10" height="2" fill="#ddd"/><rect x="17" y="13" width="2" height="3" fill="#ddd"/></svg>',
   tape: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="1" fill="#222" stroke="#666"/><circle cx="9" cy="12.5" r="2" fill="#ddd"/><circle cx="15" cy="12.5" r="2" fill="#ddd"/></svg>',
   stungun: '<svg viewBox="0 0 24 24"><path d="M3 8h14l2 2v3H11l-1 6H6l1-6H3z" fill="#f1c40f"/><path d="M19 10l3-1M19 12l3 1" stroke="#7fd4ff" stroke-width="1.5"/></svg>',
+  taser: '<svg viewBox="0 0 24 24"><path d="M3 8h13l3 2v3H11l-1 6H6l1-6H3z" fill="#222" stroke="#f1c40f" stroke-width="1.2"/><path d="M19 11h3" stroke="#7fd4ff" stroke-width="2"/></svg>',
+  flaregun: '<svg viewBox="0 0 24 24"><path d="M3 8h12v5H10l-1 6H5l1-6H3z" fill="#e8641a"/><rect x="15" y="7" width="6" height="6" rx="1" fill="#e8641a"/><circle cx="21" cy="10" r="1.5" fill="#ff3b1f"/></svg>',
+  cartridges: '<svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="11" rx="1" fill="#f1c40f"/><path d="M8 10v5M12 10v5M16 10v5" stroke="#222" stroke-width="2"/></svg>',
+  flares: '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="5" height="14" rx="2" fill="#c0141a"/><rect x="13" y="5" width="5" height="14" rx="2" fill="#c0141a"/><rect x="5" y="5" width="5" height="3" fill="#eee"/><rect x="13" y="5" width="5" height="3" fill="#eee"/></svg>',
 };
 const DESC: Record<ItemKind, string> = {
   battery: 'Swap into the flashlight (+65%). Or throw it as a distraction.',
   keycard: 'Opens STAFF ONLY doors.', fuse: 'Fits the breaker panel in the electrical room.', medkit: 'Restores 60 health.',
   fuel: 'Diesel for the generator in the underground storage.', carkeys: "The manager's car keys. The car is in the underground parking.", tape: 'A VHS tape. Play it in the security office.', stungun: 'One shot. Press its number to fire at a creature in front of you: it drops for a few seconds.',
+  taser: 'Reusable, needs cartridges. Press its number to fire (about 9 m): the creature drops for ~5 seconds.',
+  flaregun: 'Press its number to fire a flare. A hit knocks a creature down for ~10 s. A miss lands and burns — the creatures go to look at it.',
+  cartridges: 'Taser ammo.', flares: 'Flare gun ammo.',
 };
 
 export class UI {
@@ -125,11 +132,12 @@ export class UI {
     const hp = $('health'); hp.textContent = p.health >= 100 ? 'Healthy' : p.health > 50 ? 'Bruised' : p.health > 0 ? 'Badly injured — limping' : 'Dead';
     hp.classList.toggle('hurt', p.health < 100);
     // slots
-    const key = p.inv.join(',') + p.selected;
+    const key = p.inv.join(',') + p.selected + '|' + p.ammo.taser + ',' + p.ammo.flare;
     if (key !== this.lastInvKey) {
       this.lastInvKey = key;
-      $('slots').innerHTML = p.inv.map((k, i) => `<div class="slot${i === p.selected ? ' sel' : ''}" data-i="${i}"><em>${i + 1}</em>${k ? ICON[k] + ITEM_NAMES[k] : ''}</div>`).join('');
-      $('inv-list').innerHTML = p.inv.map((k, i) => k ? `<div data-i="${i}">${ICON[k]}<span><b>${i + 1} · ${ITEM_NAMES[k]}</b><br>${DESC[k]}</span></div>` : '').join('') || '<p class="dim">Empty. Look on tables, shelves and counters.</p>';
+      const ammo = (k: ItemKind) => k === 'taser' ? ` · ${p.ammo.taser}` : k === 'flaregun' ? ` · ${p.ammo.flare}` : '';
+      $('slots').innerHTML = p.inv.map((k, i) => `<div class="slot${i === p.selected ? ' sel' : ''}" data-i="${i}"><em>${i + 1}</em>${k ? ICON[k] + ITEM_NAMES[k] + ammo(k) : ''}</div>`).join('');
+      $('inv-list').innerHTML = p.inv.map((k, i) => k ? `<div data-i="${i}">${ICON[k]}<span><b>${i + 1} · ${ITEM_NAMES[k]}${ammo(k)}</b><br>${DESC[k]}</span></div>` : '').join('') || '<p class="dim">Empty. Look on tables, shelves and counters.</p>';
     }
     // prompt
     const f = g.focus, pr = $('prompt');

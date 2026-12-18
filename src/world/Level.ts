@@ -5,6 +5,7 @@ import type { Mats } from './Materials';
 import { Door, DoorKind, HideSpot, Note } from './Entities';
 import * as F from './Furniture';
 import { buildEast, East } from './EastWing';
+import { buildWing, Wing } from './NewWing';
 
 export interface Lamp { light: THREE.PointLight; base: number; fixture: THREE.Mesh; area: string; flicker: number; }
 export interface Level {
@@ -21,6 +22,7 @@ export interface Level {
   creepyCart: THREE.Object3D;
   staffLights: Lamp[];
   east: East;
+  wing: Wing;
 }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -237,6 +239,8 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
   // ---------- loading corridor ----------
   F.pallet(ctx, 52, 45, 2); F.pallet(ctx, 55, 41, 1); F.pallet(ctx, 45.5, 45.0, 1);
 
+  const wing = buildWing(ctx);
+
   // ---------- lights ----------
   const lampDefs: [number, number, number, number, string][] = [
     [12, 9.5, 0xffd9a0, 1, 'Warehouse'], [32, 9.5, 0xffd9a0, 0, 'Warehouse'],
@@ -246,6 +250,7 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
     [56, 33, 0x9fb0ff, 0, 'Staff'], [54, 43, 0xe0ffe0, 1, 'Staff'],
     [69, 8, 0xffd9a0, 1, 'Restaurant'], [80, 13, 0xffd9a0, 0, 'Restaurant'], [90, 9, 0xd8ecff, 1, 'Kitchen'],
     [71, 25, 0xcfe4ff, 1, 'Corridor'], [88, 25, 0xffe2b0, 0, 'Office'],
+    ...wing.lamps,
   ];
   const lamps: Lamp[] = [];
   for (const [x, z, col, prio, area] of lampDefs) {
@@ -283,13 +288,13 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
   };
   const patrol = [V(8, 0, 5.2), V(30, 0, 5.2), V(22, 0, 9.5), V(8, 0, 14.3), V(38, 0, 14.3), V(5, 0, 19.5), V(12, 0, 25.8),
     V(18, 0, 28.0), V(8, 0, 33.5), V(25, 0, 30.5), V(35, 0, 24.5), V(39, 0, 30.0), V(24, 0, 42.5), V(35, 0, 41.5), V(8, 0, 38.5), V(12, 0, 44)];
-  const staffPatrol = [V(46, 0, 4), V(46, 0, 20), V(46, 0, 37), V(56, 0, 10), V(57, 0, 20), V(58, 0, 31), V(54, 0, 43)];
+  const staffPatrol = [V(46, 0, 4), V(46, 0, 20), V(46, 0, 37), V(56, 0, 10), V(57, 0, 20), V(58, 0, 31), V(54, 0, 43), ...wing.patrol];
 
   const east = buildEast(ctx);
   w.finalize();
   return {
     world: w, doors, hides, lamps, notes, spawns, patrol, staffPatrol,
-    fuseBox: V(61.2, 1.5, 19.9), breaker, fuseSlot, exitDoor: V(57, 1.2, 45.5), exitLight, east,
+    fuseBox: V(61.2, 1.5, 19.9), breaker, fuseSlot, exitDoor: V(57, 1.2, 45.5), exitLight, east, wing,
     playerStart: V(7.5, 0, 43.5), monsterStart: V(36, 0, 5.2), creepyCart,
     staffLights: lamps.filter((l) => l.area === 'Staff'),
   };

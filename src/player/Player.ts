@@ -18,6 +18,8 @@ export class Player {
   health = 100; alive = true; adrenaline = 0; hurtFlash = 0; shake = 0;
   battery = 100; flashlightOn = false; flicker = 0;
   inv: (ItemKind | null)[] = [null, null, null, null]; selected = 0;
+  /** Shots left for the reusable guns. */
+  ammo = { taser: 0, flare: 0 };
   hidden: HideSpot | null = null; hiddenAt = -99; hideT = 0; hideDir = 0; hideYaw = 0;
   private hideFrom = new THREE.Vector3();
   private stepDist = 0; private bob = 0; private breathT = 0;
@@ -41,7 +43,7 @@ export class Player {
 
   spawn(p: THREE.Vector3, yaw: number) {
     this.pos.copy(p); this.yaw = yaw; this.pitch = 0; this.health = 100; this.alive = true; this.stamina = 1; this.battery = 100;
-    this.hidden = null; this.crouch = this.prone = false; this.inv = [null, null, null, null]; this.flashlightOn = false;
+    this.hidden = null; this.crouch = this.prone = false; this.inv = [null, null, null, null]; this.flashlightOn = false; this.ammo = { taser: 0, flare: 0 };
   }
 
   addItem(k: ItemKind): boolean {

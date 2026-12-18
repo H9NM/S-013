@@ -55,7 +55,7 @@ export class Nav {
     const hfn = (i: number) => { const dx = Math.abs((i % NAV_W) - tX), dz = Math.abs(((i / NAV_W) | 0) - tZ); return (dx + dz) + (Math.SQRT2 - 2) * Math.min(dx, dz); };
     g[s] = 0; heap.push(s, hfn(s));
     let iter = 0;
-    while (heap.size && iter++ < 20000) {
+    while (heap.size && iter++ < 40000) {
       const cur = heap.pop();
       if (cur === t) break;
       if (closed[cur]) continue; closed[cur] = 1;

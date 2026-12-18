@@ -217,6 +217,25 @@ export class Audio {
     this.burst(this.sfx, 3000, 0.8, 0.9, 0.12, 'highpass', 0.1); this.burst(this.sfx, 180, 1, 0.6, 0.15, 'lowpass', 0.1);
     for (let i = 0; i < 10; i++) this.burst(this.sfx, 2500 + Math.random() * 4000, 6, 0.25, 0.03, 'bandpass', 0.15 + i * 0.04 + Math.random() * 0.03);
   }
+  /** Taser: a sharp snap and a short buzz. */
+  taser() {
+    if (!this.ctx) return;
+    this.burst(this.sfx, 3500, 1, 0.7, 0.05, 'highpass');
+    for (let i = 0; i < 8; i++) this.burst(this.sfx, 3000 + Math.random() * 3000, 6, 0.22, 0.025, 'bandpass', 0.04 + i * 0.035);
+  }
+  /** Flare gun: a hollow pop, then a fizz. */
+  flarePop() {
+    if (!this.ctx) return;
+    this.burst(this.sfx, 140, 1, 1, 0.18, 'lowpass'); this.tone(this.sfx, 300, 90, 0.15, 0.2, 'triangle');
+    this.burst(this.sfx, 5000, 0.5, 0.3, 0.6, 'highpass', 0.05);
+  }
+  /** A flare landing and burning. */
+  flareBurn(pos: THREE.Vector3) {
+    if (!this.ctx) return; const p = this.panner(pos, 4, 1);
+    this.burst(p, 1800, 3, 0.4, 0.08, 'bandpass'); this.burst(p, 6000, 0.4, 0.25, 2.5, 'highpass', 0.05);
+  }
+  /** Empty gun: a dry click. */
+  dryClick() { if (this.ctx) this.burst(this.sfx, 2500, 4, 0.3, 0.03, 'bandpass'); }
   /** Electric crackle on a stunned creature. */
   sparks(pos: THREE.Vector3) {
     if (!this.ctx) return; const p = this.panner(pos, 3, 1);

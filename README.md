@@ -20,7 +20,8 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
 
 - **The store**: showroom (bedrooms, living rooms, kitchens), warehouse, tills, staff wing,
   security office, electrical room, break room, loading corridor, restaurant, cafeteria kitchen,
-  manager's office, and an underground storage with a parking garage.
+  manager's office, an underground storage with a parking garage, and a far east wing
+  (children's department, bathrooms, lighting, home office, market hall).
 - **Five creatures**, all generated in code and animated like stop-motion puppets:
   - **The Tall Man**: hunts by sight and sound, remembers where you hide, gets bolder every hour.
   - **The Customer** (2 AM on Normal, 1 AM on harder difficulties): a mannequin that only moves while nobody is looking at it.
@@ -37,8 +38,9 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
   - Bad ending: drive off with something chasing you.
   - Secret ending: find the four VHS tapes and watch them on the security office VCR.
 - **Survival**: hide in wardrobes, lockers, under beds and tables. Manage the flashlight battery.
-  Use a 4-slot inventory. Throw items as distractions. A few one-shot stun guns drop a creature
-  for a few seconds (3 on Normal, fewer on harder difficulties).
+  Use a 4-slot inventory. Throw items as distractions. Guns buy time but never kill: one-shot
+  stun guns (3 on Normal, fewer on harder difficulties), a reusable taser with cartridges, and a
+  flare gun whose flares knock a creature down or, on a miss, burn and lure them away.
 - **Saving**: autosave, plus staff time clocks you can punch to save.
 - **Difficulties**: four, from Normal to Hardcore (permadeath).
 - **Look and feel**: analog VHS filter (can be switched off in Settings), a "low-res" option for
@@ -72,7 +74,7 @@ Limits:
 
 ```
 src/core      Game loop, input, settings, difficulty, puzzles and endings (Story)
-src/world     Map layout, materials, furniture, level build (incl. EastWing), doors and hiding spots
+src/world     Map layout, materials, furniture, level build (incl. EastWing, NewWing), doors and hiding spots
 src/ai        Grid navigation (A*), line of sight, sound occlusion
 src/monsters  Creature models (stop-motion core in Flesh.ts) and AI
 src/player    First-person controller, flashlight, inventory, hiding

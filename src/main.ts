@@ -19,6 +19,8 @@ const TIPS = [
   'Punch a staff time clock to save your night.',
   'In co-op, the creatures go after whoever is closest.',
   'A stun gun has one shot. Save it for when something has you cornered.',
+  'A flare that misses still helps: it burns, and they go to look at it.',
+  'The taser is short-range. Let it come closer than feels comfortable.',
   'Read both halves of the safe code, then find the safe in the manager\'s office.',
 ];
 const settings = loadSettings();

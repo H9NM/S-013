@@ -14,9 +14,12 @@ export interface HideSpot {
   occupied: boolean;
 }
 
-export type ItemKind = 'battery' | 'keycard' | 'fuse' | 'medkit' | 'fuel' | 'carkeys' | 'tape' | 'stungun';
+export type ItemKind = 'battery' | 'keycard' | 'fuse' | 'medkit' | 'fuel' | 'carkeys' | 'tape' | 'stungun' | 'taser' | 'flaregun' | 'cartridges' | 'flares';
+/** Guns you keep firing (ammo is kept per player, not in a slot). */
+export const GUNS = ['taser', 'flaregun'] as const;
+export const AMMO_KINDS: ItemKind[] = ['cartridges', 'flares'];
 export const ITEM_NAMES: Record<ItemKind, string> = {
-  battery: 'Battery', keycard: 'Staff keycard', fuse: 'Spare fuse', medkit: 'First aid kit', fuel: 'Diesel can', carkeys: "Manager's car keys", tape: 'VHS tape', stungun: 'Stun gun',
+  battery: 'Battery', keycard: 'Staff keycard', fuse: 'Spare fuse', medkit: 'First aid kit', fuel: 'Diesel can', carkeys: "Manager's car keys", tape: 'VHS tape', stungun: 'Stun gun', taser: 'Taser', flaregun: 'Flare gun', cartridges: 'Taser cartridges', flares: 'Flares',
 };
 
 export interface WorldItem { id: number; kind: ItemKind; mesh: THREE.Object3D; pos: THREE.Vector3; vel?: THREE.Vector3; taken: boolean; }

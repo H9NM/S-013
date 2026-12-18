@@ -37,8 +37,10 @@ export class Story {
     const code = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
     this.s = { code, notePos: pick(sp.codeNote, 2).map((v) => [v.x, v.y, v.z]), tapes: 0, played: 0, fuelIn: false, genOn: false, safeOpen: false, secretOpen: false };
     this.placeNotes();
-    pick(sp.tape, 4).forEach((p) => this.g.spawnItem('tape', p));
-    this.g.spawnItem('fuel', pick(sp.fuel, 1)[0]);
+    // never on a spot another item already sits on
+    const free = (a: THREE.Vector3[]) => { const f = a.filter((v) => !this.g.items.some((i) => i.pos.distanceTo(v) < 0.3)); return f.length ? f : a; };
+    pick(free(sp.tape), 4).forEach((p) => this.g.spawnItem('tape', p));
+    this.g.spawnItem('fuel', pick(free(sp.fuel), 1)[0]);
   }
   restore(st: StoryState) {
     this.s = { ...st }; this.placeNotes();
