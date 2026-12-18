@@ -163,10 +163,10 @@ export class Game {
   }
 
   /** Start a new night, or resume one from an autosave. */
-  start(diff: Difficulty, save?: SaveData, coop = false) {
+  start(diff: Difficulty, save?: SaveData, coop = false, seed?: number) {
     if (!coop) this.leaveNet();
     this.audio.init();
-    this.build(save ? save.diff : diff);
+    this.build(save ? save.diff : diff, seed);
     if (save) this.restore(save); else { this.spawnItems(); this.story.setup(); }
     this.prewarm();
     this.mode = 'playing';
@@ -215,20 +215,43 @@ export class Game {
 
   // ------------------------------------------------------------------ save / load
   private saveT = 15;
-  autosave(force = false) {
-    if (this.net) return;
-    if ((this.mode !== 'playing' && !force) || !this.player.alive) return;
+  /** Co-op (host): the group's last checkpoint, kept in memory for this session. */
+  coopCP: { save: SaveData; seed: number } | null = null;
+  /** Co-op (guest): this player's own state at the host's last checkpoint. */
+  private myCP: { player: SaveData['player']; hides: number; items: number } | null = null;
+  /** Save a checkpoint. Solo: to this device. Co-op: the host keeps one for the whole group (only while everyone is alive). */
+  autosave(force = false): boolean {
+    if ((this.mode !== 'playing' && !force) || !this.player.alive) return false;
+    if (this.net) {
+      if (this.client || this.diffKey === 'hardcore' || !this.coop) return false;
+      if ([...this.coop.remotes.values()].some((r) => !r.alive)) return false;
+      this.coopCP = { save: this.snapshot(), seed: this.seed };
+      this.net.broadcast({ t: 'cp' });
+      return true;
+    }
+    writeSave(this.snapshot()); return true;
+  }
+  /** Guest: the host just made a checkpoint, remember where I am and what I carry. */
+  markCheckpoint() {
+    const p = this.player; if (!p.alive) return;
+    this.myCP = { player: this.playerState(), hides: p.stats.hides, items: p.stats.items };
+  }
+  private playerState(): SaveData['player'] {
+    const p = this.player;
+    return { x: p.pos.x, z: p.pos.z, yaw: p.yaw, health: p.health, battery: p.battery, inv: p.inv.slice(), selected: p.selected, ammo: { ...p.ammo } };
+  }
+  private snapshot(): SaveData {
     const p = this.player, m = this.monster;
-    writeSave({
+    return {
       v: 3, diff: this.diffKey, time: this.time, savedAt: Date.now(),
-      player: { x: p.pos.x, z: p.pos.z, yaw: p.yaw, health: p.health, battery: p.battery, inv: p.inv.slice(), selected: p.selected, ammo: { ...p.ammo } },
+      player: this.playerState(),
       items: this.items.filter((i) => !i.vel).map((i) => ({ k: i.kind, p: [i.pos.x, i.pos.y, i.pos.z], taken: i.taken })),
       doors: this.level.doors.map((d) => ({ open: d.open, locked: d.locked })),
       fuseIn: this.fuseIn, power: this.power, notes: [...this.seenNotes],
       monster: { x: m.pos.x, z: m.pos.z, known: [...m.knownSpots], heat: [...m.heat], runMul: m.runMul },
       stats: { hides: p.stats.hides, items: p.stats.items, spotted: m.stats.spotted },
       story: { ...this.story.s },
-    });
+    };
   }
   private restore(s: SaveData) {
     const p = this.player, m = this.monster, L = this.level;
@@ -285,8 +308,10 @@ export class Game {
     add('fuse', pick(wg.fuse, 1)[0]);
     // everything else goes on spots no other item is using
     const free = (a: THREE.Vector3[]) => a.filter((v) => !this.items.some((i) => i.pos.distanceTo(v) < 0.3));
-    pick(free([...sp.battery, ...ea.battery, ...wg.battery]), this.diff.batteries + 3).forEach((p) => add('battery', p));
-    pick(free([...sp.medkit, ...ea.medkit, ...wg.medkit]), this.diff.medkits + 1).forEach((p) => add('medkit', p));
+    // batteries and first aid share one big pool of spots, so a night rarely looks like the last one
+    const small = [...sp.battery, ...ea.battery, ...wg.battery, ...sp.medkit, ...ea.medkit, ...wg.medkit];
+    pick(free(small), this.diff.batteries + 3).forEach((p) => add('battery', p));
+    pick(free(small), this.diff.medkits + 1).forEach((p) => add('medkit', p));
     pick(free([...sp.battery, ...ea.battery, ...sp.medkit, ...ea.medkit, ...wg.gun]), this.diff.stunGuns).forEach((p) => add('stungun', p));
     // the reusable guns: a taser somewhere in the store, the flare gun out in the new wing
     add('taser', pick(free([...sp.battery, ...ea.battery, ...wg.gun]), 1)[0]);
@@ -1007,6 +1032,17 @@ export class Game {
     this.coop = new Coop(this, net); this.coop.setupHost();
     net.broadcast({ t: 'start', diff, seed: this.seed, story: this.story.s, items: this.itemList(), players: net.players });
     this.ui.toast(`Co-op night with ${net.players.map((p) => p.name).join(', ')}.`, 5);
+    this.coopCP = null; this.autosave(true);
+  }
+  /** Host, after everyone died: the whole group goes back to the last checkpoint together. */
+  loadCoopCheckpoint() {
+    const net = this.net, cp = this.coopCP; if (!net || net.role !== 'host' || !cp) return;
+    this.coop?.dispose(); this.coop = null; this.ui.toggleMap(false);
+    this.start(cp.save.diff, cp.save, true, cp.seed);
+    this.net = net;
+    this.coop = new Coop(this, net); this.coop.setupHost();
+    net.broadcast({ t: 'start', diff: this.diffKey, seed: this.seed, story: this.story.s, items: this.itemList(), players: net.players, cp: 1, time: this.time });
+    this.ui.toast(`${fmtClock(Math.floor(this.hour * 60))} — back at the last checkpoint, all of you.`, 5);
   }
   /** Guest: build the same store from the host's seed and state. */
   startClient(net: Net, m: Msg) {
@@ -1022,10 +1058,19 @@ export class Game {
     this.prewarm();
     const idx = Math.max(0, net.players.findIndex((p) => p.id === net.myId));
     const st = this.level.playerStart; this.player.spawn(new THREE.Vector3(st.x + idx * 0.8, 0, st.z), Math.PI);
+    if (m.cp) { this.time = m.time ?? 0; this.hourShown = Math.floor(this.hour); }
+    if (m.cp && this.myCP) {
+      const p = this.player, s = this.myCP.player;
+      p.pos.set(s.x, 0, s.z); p.yaw = s.yaw; p.health = s.health; p.battery = s.battery; p.inv = s.inv.slice(); p.selected = s.selected;
+      p.ammo = { taser: 0, flare: 0, stun: 0, ...(s.ammo ?? {}) }; p.stats.hides = this.myCP.hides; p.stats.items = this.myCP.items;
+      this.cam.position.set(p.pos.x, 1.62, p.pos.z);
+    }
+    // the night's first checkpoint (or the one just loaded) is where this player is standing now
+    this.markCheckpoint();
     this.coop.setupClient();
     this.mode = 'playing'; this.ui.showHud(true);
     this.story.refreshObjective();
-    this.ui.toast(`Co-op night hosted by ${net.nameOf(net.players[0]?.id)}.`, 5);
+    this.ui.toast(m.cp ? `${fmtClock(Math.floor(this.hour * 60))} — back at the last checkpoint, all of you.` : `Co-op night hosted by ${net.nameOf(net.players[0]?.id)}.`, 5);
     this.input.enabled = true; this.input.clear(); this.input.requestLock();
   }
   /** Host, from the ending screen: a new night for the same group (guests follow automatically). */
@@ -1043,14 +1088,29 @@ export class Game {
     this.showMenuScene(); this.ui.toMenu();
   }
   leaveNet() {
-    this.coop?.dispose(); this.coop = null;
+    this.coop?.dispose(); this.coop = null; this.coopCP = null; this.myCP = null;
     this.net?.close(); this.net = null; this.spectating = false;
+  }
+
+  /** Where the staff keycard is lying, by department ('' once someone has picked it up). */
+  keycardArea() {
+    const k = this.items.find((i) => i.kind === 'keycard' && !i.taken);
+    return k ? areaAt(k.pos.x, k.pos.z) : '';
+  }
+  /** A time clock was punched (solo, or anyone in co-op: the host saves for the whole group). */
+  punchClock() {
+    if (this.client) { this.net!.send({ t: 'act', a: 'cp' }); return; }
+    const ok = this.autosave(true);
+    const text = !this.net ? 'Shift time recorded — your night is saved here.' : ok ? 'Shift time recorded — checkpoint saved for the whole group.' : this.diffKey === 'hardcore' ? 'No checkpoints on Hardcore.' : 'Not while a teammate is down — the clock will not take it.';
+    this.coop?.toastAll(text, 4); this.ui.toast(text, 4);
+    this.audio.click();
   }
 
   /** Host: apply something a guest did. */
   remoteAct(from: string, m: Msg) {
     const L = this.level, net = this.net!;
     switch (m.a) {
+      case 'cp': this.punchClock(); break;
       case 'door': { const d = L.doors[m.i]; if (!d || d.open === m.open) return; d.open = m.open; d.lastToggle = this.time; this.audio.doorSound(new THREE.Vector3(d.x, 1.2, d.z), d.open); this.emitNoise(d.x, d.z, 8, 'door', true); break; }
       case 'unlock': { const d = L.doors[m.i]; if (!d) return; d.locked = false; if (d.light) (d.light.material as THREE.MeshStandardMaterial).emissive.setHex(0x22ff55); break; }
       case 'take': {
@@ -1290,7 +1350,7 @@ function makeItemMesh(k: ItemKind): THREE.Object3D {
   // the items that unlock a way out shimmer faintly, so they can be spotted from across a dark room
   if (k === 'keycard' || k === 'fuse' || k === 'carkeys' || k === 'fuel' || k === 'tape' || k === 'stungun' || k === 'taser' || k === 'flaregun' || k === 'cartridges' || k === 'flares') {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: k === 'stungun' || k === 'taser' || k === 'cartridges' ? 0x9fd8ff : k === 'flaregun' || k === 'flares' ? 0xff8a5a : 0xffe2a0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.5 }));
-    halo.scale.setScalar(0.8); halo.position.y = 0.06; g.add(halo); g.userData.halo = halo.material;
+    halo.scale.setScalar(k === 'keycard' ? 1.6 : 0.8); halo.position.y = 0.06; g.add(halo); g.userData.halo = halo.material;
   }
   return g;
 }

@@ -280,7 +280,8 @@ export function buildLevel(scene: THREE.Scene, m: Mats, quality: number): Level 
   for (const n of notes) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.01, 0.3), m.paper); p.position.set(n.x, n.y, n.z); p.rotation.y = 0.3; scene.add(p); }
 
   const spawns = {
-    keycard: [V(7.05, 0.58, 21.35), V(27.3, 0.47, 20.9), V(24.5, 0.94, 45.4), V(11.5, 1.17, 40.5), V(10, 0.27, 7.5), V(37.0, 0.95, 34.5), V(3.0, 1.56, 9.8)],
+    // the keycard lies out in the open, at about table height, somewhere in the showroom or warehouse
+    keycard: [V(7.05, 0.58, 21.35), V(27.3, 0.47, 20.9), V(24.5, 0.94, 45.4), V(10, 0.27, 7.5), V(37.0, 0.95, 34.5), V(37.2, 0.47, 20.7), V(29, 0.95, 40.6), V(26, 0.27, 7.5), V(35.5, 0.27, 12)],
     fuse: [V(60.95, 0.78, 6.3), V(55.6, 0.79, 32.8), V(30, 0.27, 12.0), V(6.2, 1.17, 40.5), V(52, 1.56, 45)],
     battery: [V(15.05, 0.58, 21.35), V(37.2, 0.47, 20.7), V(29, 0.95, 40.6), V(18, 0.27, 3.0), V(26, 0.27, 7.5), V(21.6, 1.56, 9.8), V(46, 0.05, 20),
       V(61.4, 1.32, 3.2), V(41.4, 0.94, 37.5), V(9.4, 0.05, 44), V(3, 0.05, 36.5), V(35.5, 0.27, 12), V(16.4, 0.05, 28.2), V(60.6, 0.05, 29.4)],

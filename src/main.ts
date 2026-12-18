@@ -19,6 +19,8 @@ const TIPS = [
   'The spare fuse, half of the safe code and one tape are always out in the new east wing. Go through the cafeteria kitchen.',
   'Punch a staff time clock to save your night.',
   'In co-op, the creatures go after whoever is closest.',
+  'Co-op saves checkpoints while everyone is alive. If you all die, the host can load the last one for the group.',
+  'Can\'t find the keycard? Press M: the map marks the department it is lying in.',
   'A stun gun has two shots. Take it in hand with its number, fire with Use.',
   'Lost? Press M (or tap Map) for the store map.',
   'A flare that misses still helps: it burns, and they go to look at it.',

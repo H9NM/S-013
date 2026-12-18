@@ -56,7 +56,7 @@ export class UI {
   bind(game: Game, onStart: (d: string) => void, onContinue: () => void) {
     this.game = game; this.onContinue = onContinue;
     $('b-continue').onclick = () => onContinue();
-    $('b-load').onclick = () => { $('ending').hidden = true; onContinue(); };
+    $('b-load').onclick = () => { $('ending').hidden = true; if (game.net) game.loadCoopCheckpoint(); else onContinue(); };
     $('b-quit').onclick = () => { try { if (document.fullscreenElement) document.exitFullscreen(); } catch { /* */ } show('quit', 'menu'); };
     $('b-unquit').onclick = () => { $('quit').hidden = true; this.backTo.pop(); $('menu').hidden = false; };
     this.refreshContinue();
@@ -191,6 +191,17 @@ export class UI {
     const cv = $('map-c') as HTMLCanvasElement, S = MAP_S;
     if (cv.width !== this.mapBase!.width) { cv.width = this.mapBase!.width; cv.height = this.mapBase!.height; }
     const x = cv.getContext('2d')!; x.clearRect(0, 0, cv.width, cv.height); x.drawImage(this.mapBase!, 0, 0);
+    // the staff keycard: the department it is lying in, until someone picks it up
+    const ka = g.keycardArea(), A = ka && AREAS.find((a) => a.name === ka);
+    if (A) {
+      const t = performance.now() / 400;
+      x.save(); x.setLineDash([7, 5]); x.lineDashOffset = -t * 4; x.lineWidth = 3; x.strokeStyle = 'rgba(241,196,15,.9)';
+      x.fillStyle = `rgba(241,196,15,${0.08 + Math.max(0, Math.sin(t)) * 0.08})`;
+      x.fillRect(A.x0 * S, A.z0 * S, (A.x1 - A.x0) * S, (A.z1 - A.z0) * S); x.strokeRect(A.x0 * S, A.z0 * S, (A.x1 - A.x0) * S, (A.z1 - A.z0) * S);
+      x.restore();
+      x.font = '700 12px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.fillStyle = '#f1c40f';
+      x.fillText('KEYCARD — somewhere in here', (A.x0 + A.x1) / 2 * S, A.z1 * S - 8);
+    }
     // teammates
     const coop = g.coop;
     if (coop) for (const [id, pl] of coop.poses) {
@@ -265,7 +276,9 @@ export class UI {
     again.textContent = net ? (net.role === 'host' ? 'Play again together' : 'Waiting for the host to start again…') : kind === 'dead' && s.hardcore ? 'New hardcore night' : 'Play again';
     again.disabled = !!net && net.role !== 'host';
     $('b-menu').textContent = net ? 'Leave the group' : 'Main menu';
-    $('b-load').hidden = !(kind === 'dead' && !s.hardcore && readSave());
+    const load = $('b-load');
+    load.hidden = !(kind === 'dead' && !s.hardcore && (net ? net.role === 'host' && !!this.game.coopCP : !!readSave()));
+    load.innerHTML = '<i class="play" aria-hidden="true"></i>' + (net ? 'Load last checkpoint (together)' : 'Load last autosave');
     $('fx-black').style.opacity = kind === 'dead' ? '0' : '0.6';
     setTimeout(() => { el.hidden = false; $('hud').hidden = true; }, kind === 'dead' ? 600 : 300);
   }

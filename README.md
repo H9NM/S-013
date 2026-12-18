@@ -24,7 +24,7 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
   (children's department, bathrooms, lighting, home office, market hall).
 - **Five creatures**, all generated in code and animated like stop-motion puppets:
   - **The Tall Man**: hunts by sight and sound, remembers where you hide, gets bolder every hour.
-  - **The Customer** (2 AM on Normal, 1 AM on harder difficulties): a mannequin that only moves while nobody is looking at it.
+  - **The Customer** (3 AM on Normal, 1 AM on harder difficulties): a mannequin that only moves while nobody is looking at it.
   - **The Night Employee** (2 AM, Hard and up): carries a flashlight and opens staff doors. If it sees you it
     whistles, and every creature in earshot comes running.
   - **The Crawler** (4 AM): low and hard to see coming.
@@ -44,7 +44,8 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
   stun guns (3 on Normal, fewer on harder difficulties), a reusable taser with cartridges, and a
   flare gun whose flares knock a creature down or, on a miss, burn and lure them away.
 - **Store map** (M or the Map button): floor plan, departments, landmarks, you and your teammates.
-- **Saving**: autosave, plus staff time clocks you can punch to save.
+- **Saving**: autosave, plus staff time clocks you can punch to save (in co-op too).
+- **Keycard**: it glows, and the hint and the map (M) say which department it is lying in.
 - **Difficulties**: four, from Normal to Hardcore (permadeath).
 - **Look and feel**: analog VHS filter (can be switched off in Settings), a "low-res" option for
   slow devices, positional audio with room reverb, rare and sudden jumpscares.
@@ -56,6 +57,9 @@ npm run build      # static build in dist/ (any static host works, e.g. GitHub P
 Open **Co-op** in the menu. One player picks **Host a night** and gets a 5-letter code. Up to five
 others enter that code under **Join**. When everyone is in, the host starts the night.
 When the night ends, the host's **Play again together** starts a new night for the same group.
+Co-op has checkpoints (not on Hardcore): the host saves one whenever everyone is alive and safe,
+and anyone can punch a time clock for the group. If the whole group dies, the host's
+**Load last checkpoint (together)** puts everyone back there, with what each of them carried.
 
 How it works:
 

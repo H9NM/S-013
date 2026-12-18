@@ -84,10 +84,11 @@ export class Story {
       }
       if (seen.length === 2) return "You have the whole code. Open the safe in the manager's office (east, past the restaurant).";
     }
-    if (p.has('fuse')) return p.has('keycard') || g.level.doors.some((d) => d.kind === 'key' && !d.locked) ? 'Insert the fuse in the electrical room panel (behind a STAFF ONLY door), then throw the breaker.' : 'Now find the staff keycard (it glows faintly) — the fuse panel is behind a STAFF ONLY door.';
+    const ka = g.keycardArea(), kWhere = ka ? `in the ${ka}` : 'somewhere in the showroom';
+    if (p.has('fuse')) return p.has('keycard') || g.level.doors.some((d) => d.kind === 'key' && !d.locked) ? 'Insert the fuse in the electrical room panel (behind a STAFF ONLY door), then throw the breaker.' : `Now find the staff keycard — it is ${kWhere}, glowing (press M for the map). The fuse panel is behind a STAFF ONLY door.`;
     if (p.has('keycard')) return `Use the keycard on a STAFF ONLY door to find the electrical room. The spare fuse is out in ${WING_WAY} (it glows faintly). ${WING_ROUTE}`;
-    if (g.sawExit) return `The emergency exit has no key — it opens when the power is back. Get the staff keycard (showroom) and the spare fuse (out in ${WING_WAY}); both glow faintly. ${WING_ROUTE}`;
-    return 'Survive until 6:00 AM — or escape: restore power to the emergency exit. Start with the staff keycard (somewhere in the showroom; it glows faintly).';
+    if (g.sawExit) return `The emergency exit has no key — it opens when the power is back. Get the staff keycard (${kWhere}) and the spare fuse (out in ${WING_WAY}); both glow faintly. ${WING_ROUTE}`;
+    return `Survive until 6:00 AM — or escape: restore power to the emergency exit. Start with the staff keycard: it is ${kWhere}, glowing (press M for the map).`;
   }
   refreshObjective() { this.g.ui.objective(this.hint()); }
 
@@ -104,7 +105,7 @@ export class Story {
     consider(E.stairsDown.clone().setY(0.6), 2.6, () => ({ label: 'Go down to the underground storage', ok: true, use: () => this.travel(E.arriveDown, 0) }));
     consider(E.stairsUp.clone().setY(1.0), 2.6, () => ({ label: 'Climb the stairs back up', ok: true, use: () => this.travel(E.arriveUp, Math.PI) }));
     // save points
-    for (const tc of E.timeClocks) consider(tc, 2.0, () => ({ label: g.net ? 'Time clock (no saving in co-op)' : 'Punch the time clock (save)', ok: !g.net, use: () => { if (g.net) return; g.autosave(true); g.audio.click(); g.ui.toast('Shift time recorded — your night is saved here.', 3); } }));
+    for (const tc of E.timeClocks) consider(tc, 2.0, () => ({ label: g.net ? 'Punch the time clock (checkpoint for the group)' : 'Punch the time clock (save)', ok: true, use: () => g.punchClock() }));
     // the safe
     consider(E.safe, 2.2, () => s.safeOpen ? null : { label: 'Open the safe (4-digit code)', ok: true, use: () => g.ui.keypad((code) => this.tryCode(code)) });
     // the generator

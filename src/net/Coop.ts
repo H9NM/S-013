@@ -161,6 +161,7 @@ export class Coop {
       // the host started another night for the group
       case 'start': g.startClient(this.net, m); break;
       case 'sfx': g.remoteSfx(m); break;
+      case 'cp': g.markCheckpoint(); break;
     }
   }
 
