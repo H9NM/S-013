@@ -106,3 +106,11 @@ src/ui        HUD, menus, settings, keypad, touch controls
 Each GitHub release has `s013-web-<version>.zip` attached, which is the contents of `dist/`.
 On itch.io, create an HTML project, upload the zip, and tick "This file will be played in the
 browser".
+
+## Top10
+
+This repository's Pages site also hosts **Top10**, an Arabic "guess the top ten" party game:
+https://h9nm.github.io/S-013/top10/
+
+Only its built files live here, in `public/top10/` (copied as-is into the site). Its source code
+is on the `top10-source` branch.
