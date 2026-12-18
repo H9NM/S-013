@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-single/
+tsconfig.tsbuildinfo
+e2e/shots/
+versions/
+*.png.html
