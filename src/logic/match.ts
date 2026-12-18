@@ -1,5 +1,6 @@
 import type { Round } from '../types';
 import { normalize, toKey, levenshtein } from './normalize';
+import { conceptsOf, conceptsOfText, isLight } from './lexicon';
 
 export type MatchResult =
   | { kind: 'empty' }
@@ -10,7 +11,20 @@ export type MatchResult =
   | { kind: 'repeat' };
 
 interface IndexedAlias { rank: number; key: string; core: string; words: string[]; form: string }
-interface RoundIndex { aliases: IndexedAlias[]; ambiguous: Set<string>; distractors: Set<string>; phrases: boolean }
+interface SenseIndex {
+  /** كل معاني الخانة (من اسمها وبدائلها) */
+  all: Map<number, Set<string>>;
+  /** المعاني اللي تخص خانة وحدة بس، وما هي من كلام السؤال نفسه */
+  key: Map<number, Set<string>>;
+  /** خانات فيها نفي («ما لقيت موقف») */
+  negated: Set<number>;
+}
+interface RoundIndex { aliases: IndexedAlias[]; ambiguous: Set<string>; distractors: Set<string>; phrases: boolean; senses?: SenseIndex }
+
+/** فئات الحياة اليومية والعامية؛ فئات الأسماء (أفلام، مسلسلات، ألعاب) تبقى بالتطابق فقط */
+const SENSE_CATS = /^(0[89]|[12]\d|30|33)$/;
+
+const NEGATION = new Set(['ما', 'لا', 'مو', 'مب', 'ماني', 'مافي', 'محد']);
 
 /** كلمات عامة تُهمل عند المقارنة في جولات الحقائق: «بحيرة فيكتوريا» = «فيكتوريا» */
 const GENERIC = new Set(
@@ -46,8 +60,70 @@ export function indexRound(round: Round): RoundIndex {
     distractors: new Set((round.distractors ?? []).map(toKey)),
     phrases: round.type === 'opinion' || round.type === 'colloquial',
   };
+  if (idx.phrases && SENSE_CATS.test(round.cat) && !normalize(round.question).startsWith('مين')) idx.senses = indexSenses(round);
   cache.set(round, idx);
   return idx;
+}
+
+function indexSenses(round: Round): SenseIndex {
+  const all = new Map<number, Set<string>>();
+  const negated = new Set<number>();
+  const owners = new Map<string, Set<number>>();
+  for (const ans of round.answers) {
+    const set = all.get(ans.rank) ?? new Set<string>();
+    all.set(ans.rank, set);
+    for (const form of allForms(ans)) {
+      for (const w of normalize(form).split(' ')) {
+        if (NEGATION.has(w)) negated.add(ans.rank);
+        for (const c of conceptsOf(w)) set.add(c);
+      }
+    }
+    for (const c of set) {
+      const o = owners.get(c) ?? new Set<number>();
+      o.add(ans.rank);
+      owners.set(c, o);
+    }
+  }
+  const asked = conceptsOfText(round.question);
+  const key = new Map<number, Set<string>>();
+  for (const [rank, set] of all) {
+    key.set(rank, new Set([...set].filter((c) => owners.get(c)!.size === 1 && !asked.has(c))));
+  }
+  return { all, key, negated };
+}
+
+/**
+ * ٦) إجابة قريبة في المعنى (رأي الناس والعامية فقط): «أتسوق» أو «أتقضى» = «السوق الحرة».
+ * تنقبل إذا كانت كلمات اللاعب تحمل معنى يخص خانة وحدة بس في هذا السؤال.
+ * لو لمست معاني أكثر من خانة تنطلب زيادة توضيح بدون خصم.
+ */
+/** للفحص والاختبارات: الخطوة السادسة لحالها */
+export function senseOnly(round: Round, guess: string) {
+  return senseRank(round, indexRound(round), normalize(guess).split(' '));
+}
+
+function senseRank(round: Round, idx: RoundIndex, words: string[]): { rank?: number; ambiguous?: boolean } {
+  const senses = idx.senses;
+  if (!senses) return {};
+  const perWord = words.map((w) => conceptsOf(w));
+  const guess = new Set(perWord.flat());
+  if (!guess.size) return {};
+  const negated = words.some((w) => NEGATION.has(w));
+  const hits: { rank: number; via: string[] }[] = [];
+  for (const [rank, key] of senses.key) {
+    const via = [...guess].filter((c) => key.has(c));
+    if (via.length) hits.push({ rank, via });
+  }
+  if (hits.length > 1) return { ambiguous: true };
+  if (!hits.length) return {};
+  const { rank, via } = hits[0];
+  if (negated !== senses.negated.has(rank)) return {};
+  // فعل عام لحاله («أشرب») ما يكفي إذا معه شي ثاني معروف ما يخص الخانة («أشرب شاي»)
+  if (via.every(isLight)) {
+    const all = senses.all.get(rank)!;
+    if (perWord.some((cs) => cs.length && !cs.some((c) => all.has(c)))) return {};
+  }
+  return { rank };
 }
 
 function containsSeq(hay: string[], needle: string[]): boolean {
@@ -95,7 +171,8 @@ export function findRank(round: Round, guess: string): FindResult {
           a.key.length >= 4 &&
           words.length > a.words.length &&
           words.length - a.words.length <= (a.words.length === 1 ? 1 : 2) &&
-          containsSeq(words, a.words),
+          containsSeq(words, a.words) &&
+          !words.some((w) => NEGATION.has(w) && !a.words.includes(w)),
       ),
     );
     if (c) return c;
@@ -114,6 +191,15 @@ export function findRank(round: Round, guess: string): FindResult {
     }
     const f = pick(hits);
     if (f) return f;
+  }
+  // ٦) قريبة في المعنى
+  if (idx.phrases) {
+    const sense = senseRank(round, idx, words);
+    if (sense.ambiguous) return { ambiguous: true, key };
+    if (sense.rank !== undefined) {
+      const ans = round.answers.find((a) => a.rank === sense.rank)!;
+      return { rank: sense.rank, form: ans.name, key };
+    }
   }
   return { key };
 }
